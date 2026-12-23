@@ -35,6 +35,7 @@ function buildBoard(radius: BoardRadius): void {
   // Frame the board plus head-room above it, so the (lifted) figure stays in view on any tile.
   const headroom = board.boundsPoints.map((p) => new THREE.Vector3(p.x, p.y + FIGURE_HEIGHT + LIFT_HEIGHT, p.z));
   stage.frame([...board.boundsPoints, ...headroom]);
+  stage.environment.aimLamp(board.plinth.woodRadius);
 }
 
 bindSizeSelect(sizeSelect, buildBoard);
@@ -48,6 +49,8 @@ if (import.meta.env.DEV) {
   // Debug hook for automated browser checks.
   Object.assign(window, {
     __game: {
+      stage,
+      THREE,
       get tile() {
         return figure.tile;
       },

@@ -1,15 +1,12 @@
 import * as THREE from 'three';
 import { HEX_SIZE, axialToWorld, generateBoard, hexCorners, hexKey, type Hex } from '../hex/hexMath';
+import { PLINTH_TOP_Y, createPlinth, type Plinth } from './plinth';
 
-/** Thickness of the base slab the tiles sit on (placeholder for the plinth in milestone 5). */
-const BASE_HEIGHT = 0.012;
 const TILE_HEIGHT = 0.008;
 /** Tiles are drawn slightly smaller than their cell so thin seams show between them. */
 const TILE_SCALE = 0.95;
-/** Extra rim of base around the outermost tiles, in metres. */
-const BASE_RIM = 0.008;
 
-export const TILE_TOP_Y = BASE_HEIGHT + TILE_HEIGHT;
+export const TILE_TOP_Y = PLINTH_TOP_Y + TILE_HEIGHT;
 
 // Placeholder palette (muted terrain-like tones) until real tile types land.
 const PALETTE = ['#cfd6d9', '#b9c4a3', '#a7b0a8', '#d8d2c4', '#9fb1bd'];
@@ -18,6 +15,7 @@ export interface Board {
   readonly radius: number;
   readonly group: THREE.Group;
   readonly tiles: ReadonlyMap<string, THREE.Mesh>;
+  readonly plinth: Plinth;
   /** Points enclosing the whole board, used to frame the camera. */
   readonly boundsPoints: readonly THREE.Vector3[];
   /**
@@ -94,7 +92,7 @@ export function createBoard(radius: number): Board {
   for (const h of board) {
     const { x, z } = axialToWorld(h);
     const mesh = new THREE.Mesh(tileGeometry, materialFor(tileShade(h)));
-    mesh.position.set(x, BASE_HEIGHT + TILE_HEIGHT / 2, z);
+    mesh.position.set(x, PLINTH_TOP_Y + TILE_HEIGHT / 2, z);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.name = `tile ${hexKey(h)}`;
@@ -113,32 +111,15 @@ export function createBoard(radius: number): Board {
     overlays.set(hexKey(h), { ring, fill });
   }
 
-  const allCorners = board.flatMap((h) => hexCorners(h));
-  const baseRadius = enclosingHexRadius(allCorners) + BASE_RIM;
-  const base = new THREE.Mesh(
-    own(new THREE.CylinderGeometry(baseRadius, baseRadius, BASE_HEIGHT, 6)),
-    own(new THREE.MeshStandardMaterial({ color: '#2e2620', roughness: 0.7 })),
-  );
-  base.rotation.y = Math.PI / 6; // corners on ±x, flat edges facing ±z (towards the camera)
-  base.position.y = BASE_HEIGHT / 2;
-  base.castShadow = true;
-  base.receiveShadow = true;
-  base.name = 'base';
-  group.add(base);
-
-  // The base's six corners, bottom and top, enclose everything on the board.
-  const boundsPoints: THREE.Vector3[] = [];
-  for (let i = 0; i < 6; i++) {
-    const a = THREE.MathUtils.degToRad(60 * i);
-    const x = baseRadius * Math.cos(a);
-    const z = baseRadius * Math.sin(a);
-    boundsPoints.push(new THREE.Vector3(x, 0, z), new THREE.Vector3(x, TILE_TOP_Y, z));
-  }
+  const plinth = createPlinth(enclosingHexRadius(board.flatMap((h) => hexCorners(h))));
+  group.add(plinth.group);
+  const boundsPoints = plinth.boundsPoints;
 
   return {
     radius,
     group,
     tiles,
+    plinth,
     boundsPoints,
     setHighlights(legal, hovered) {
       for (const { ring, fill } of overlays.values()) ring.visible = fill.visible = false;
@@ -151,6 +132,7 @@ export function createBoard(radius: number): Board {
     },
     dispose() {
       group.removeFromParent();
+      plinth.dispose();
       for (const d of disposables) d.dispose();
     },
   };
