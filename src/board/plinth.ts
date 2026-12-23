@@ -11,6 +11,7 @@ import {
   type ScalarFn,
 } from '../terrain/terrainMesh';
 import { useVertexRoughness } from '../materials/shaderPatch';
+import { useFlowingWater } from '../materials/water';
 import { PLINTH_TOP_Y, TERRAIN_MARGIN, WOOD_HEIGHT, WOOD_LIP } from './dimensions';
 
 export { PLINTH_TOP_Y, STRATA_HEIGHT, WOOD_HEIGHT } from './dimensions';
@@ -139,7 +140,7 @@ export interface PlinthOptions {
   roughnessAt?: ScalarFn;
 }
 
-const SNOW = new THREE.Color('#f3f7fd');
+const SNOW = new THREE.Color('#f8fbff');
 
 export function createPlinth({
   innerRadius,
@@ -169,7 +170,7 @@ export function createPlinth({
   woodGeometry.rotateX(-Math.PI / 2).translate(0, BEVEL, 0);
   const wood = new THREE.Mesh(
     woodGeometry,
-    own(new THREE.MeshStandardMaterial({ color: '#c9a160', metalness: 1, roughness: 0.3 })),
+    own(new THREE.MeshStandardMaterial({ color: '#e0b25a', metalness: 1, roughness: 0.3 })),
   );
   wood.name = 'plinth-wood';
 
@@ -188,6 +189,7 @@ export function createPlinth({
 
   const terrainMaterial = own(new THREE.MeshStandardMaterial({ vertexColors: true, map: detail, bumpMap: detail, bumpScale: 1.5, roughness: 1 }));
   useVertexRoughness(terrainMaterial);
+  useFlowingWater(terrainMaterial);
   const terrain = new THREE.Mesh(own(buildTerrainGeometry(terrainRadius, heightAt, colorAt, roughnessAt)), terrainMaterial);
   terrain.name = 'terrain';
 

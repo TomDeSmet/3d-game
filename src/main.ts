@@ -1,3 +1,4 @@
+import { updateWater } from './materials/water';
 import * as THREE from 'three';
 import { createStage } from './scene';
 import { createBoard, type Board } from './board/board';
@@ -121,6 +122,7 @@ stage.renderer.setAnimationLoop((time) => {
   tweens.update(time);
   figure.update(dt);
   puffs.update(dt);
+  updateWater(dt);
   drag.update(dt);
   quiz.update(dt);
   bubble.update(dt);

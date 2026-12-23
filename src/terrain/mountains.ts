@@ -250,8 +250,8 @@ export function createMountainField(o: MountainFieldOptions): MountainField {
       zBase + 0.5 * extent * (fbm2(x * 9, 1.3, 3, seed + 31) - 0.5) + 0.22 * extent * (fbm2(x * 26, 5.1, 2, seed + 33) - 0.5);
     const main: PathPoint[] = [];
     for (let x = -r - 0.01; x <= r + 0.01; x += step) {
-      const narrow = 0.0013 + 0.0022 * fbm2(x * 30, 2.2, 2, seed + 34);
-      const pool = 0.0045 * smoothstep(fbm2(x * 11, 7.7, 2, seed + 35), 0.6, 0.72);
+      const narrow = 0.0019 + 0.003 * fbm2(x * 30, 2.2, 2, seed + 34);
+      const pool = 0.0055 * smoothstep(fbm2(x * 11, 7.7, 2, seed + 35), 0.6, 0.72);
       main.push({ x, z: mainZ(x), w: narrow + pool });
     }
 
@@ -267,13 +267,13 @@ export function createMountainField(o: MountainFieldOptions): MountainField {
       side.push({
         x: THREE.MathUtils.lerp(start.x, end.x, t) + perp.x * wiggle,
         z: THREE.MathUtils.lerp(start.z, end.z, t) + perp.z * wiggle,
-        w: THREE.MathUtils.lerp(0.0007, 0.0014, t),
+        w: THREE.MathUtils.lerp(0.0011, 0.002, t),
       });
     }
 
     // Signed distance to the nearest stream bank (negative on the ice), rasterised per segment.
     const streamSD = new Float32Array(nx * nz).fill(1);
-    const reach = 0.009;
+    const reach = 0.016;
     for (const path of [main, side]) {
       for (let k = 1; k < path.length; k++) {
         const a = path[k - 1];
@@ -485,16 +485,16 @@ export function createMountainField(o: MountainFieldOptions): MountainField {
 // --- Painting ---------------------------------------------------------------
 
 const C = {
-  snow: new THREE.Color('#e9eef6'),
-  snowWarm: new THREE.Color('#ece8e2'),
-  snowShade: new THREE.Color('#b9c8e0'),
-  dryGrass: new THREE.Color('#7b6c4c'),
-  scree: new THREE.Color('#8a8c90'),
-  rock: new THREE.Color('#585b61'),
-  rockWarm: new THREE.Color('#6b6560'),
-  rockDark: new THREE.Color('#2a2b2f'),
-  iceDeep: new THREE.Color('#6f98b8'),
-  iceLight: new THREE.Color('#c4dcec'),
+  snow: new THREE.Color('#f6faff'),
+  snowWarm: new THREE.Color('#fff6ea'),
+  snowShade: new THREE.Color('#a9c8f2'),
+  dryGrass: new THREE.Color('#8f8a3e'),
+  scree: new THREE.Color('#9097a3'),
+  rock: new THREE.Color('#5d6676'),
+  rockWarm: new THREE.Color('#7f6c5e'),
+  rockDark: new THREE.Color('#2c3140'),
+  iceDeep: new THREE.Color('#3f9fe0'),
+  iceLight: new THREE.Color('#bdeaff'),
 };
 const tmp = new THREE.Color();
 

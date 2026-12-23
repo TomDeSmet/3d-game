@@ -87,6 +87,39 @@ export function createCandyPot(random: () => number = Math.random): CandyPot {
     object.add(sprite);
   }
 
+  // Golden pillar of light rising from the jar far beyond the top of the view.
+  const beamHeight = 4;
+  const beamMat = keep(new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color('#ffc94a') }, uStrength: { value: 1 } },
+    vertexShader: /* glsl */ `
+      varying vec3 vNormalV; varying vec3 vViewDir; varying float vY;
+      void main() {
+        vY = position.y;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vNormalV = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime; uniform vec3 uColor; uniform float uStrength;
+      varying vec3 vNormalV; varying vec3 vViewDir; varying float vY;
+      void main() {
+        float facing = abs(dot(normalize(vNormalV), normalize(vViewDir)));
+        float core = pow(facing, 2.5);
+        float base = smoothstep(0.0, 0.03, vY);
+        float shimmer = 0.85 + 0.15 * sin(vY * 120.0 - uTime * 3.0);
+        gl_FragColor = vec4(uColor * core * base * shimmer * uStrength, 1.0);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide, toneMapped: false,
+  }));
+  const beam = new THREE.Mesh(keep(new THREE.CylinderGeometry(7 * MM, 7 * MM, beamHeight, 32, 1, true)), beamMat);
+  beam.geometry.translate(0, beamHeight / 2, 0); // vY measured from the beam's foot
+  beam.position.y = 14 * MM;
+  beam.renderOrder = 3;
+  beam.frustumCulled = false;
+  object.add(beam);
+
   let clock = 0;
   let lidOpen = 0;
   let lidTarget = 0;
@@ -108,6 +141,8 @@ export function createCandyPot(random: () => number = Math.random): CandyPot {
       lid.position.set(lidOpen * 9 * MM, 18 * MM + lidOpen * 6 * MM, 0);
       lid.rotation.z = -lidOpen * 1.1;
       const pulse = 0.5 + 0.5 * Math.sin(clock * 4);
+      beamMat.uniforms.uTime.value = clock;
+      beamMat.uniforms.uStrength.value = 0.75 + 0.25 * pulse + lidOpen * 0.5;
       gold.emissiveIntensity = 0.15 + 0.5 * pulse;
       light.intensity = 0.0015 + 0.002 * pulse + lidOpen * 0.004;
       stars.forEach((s, i) => {

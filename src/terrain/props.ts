@@ -72,17 +72,17 @@ interface TreeShape {
 }
 
 const TREE_SHAPES: Record<TreeKind, TreeShape> = {
-  spruce: { tiers: 7, height: 0.021, radius: 0.0036, trunk: 0.004, taper: 1.0, needles: '#1b2e23', snow: 0.6 },
-  pine: { tiers: 5, height: 0.0155, radius: 0.0047, trunk: 0.005, taper: 0.9, needles: '#1f3326', snow: 0.55 },
-  fir: { tiers: 4, height: 0.012, radius: 0.0058, trunk: 0.0035, taper: 0.75, needles: '#25392a', snow: 0.65 },
+  spruce: { tiers: 7, height: 0.021, radius: 0.0036, trunk: 0.004, taper: 1.0, needles: '#1c4a32', snow: 0.6 },
+  pine: { tiers: 5, height: 0.0155, radius: 0.0047, trunk: 0.005, taper: 0.9, needles: '#22542f', snow: 0.55 },
+  fir: { tiers: 4, height: 0.012, radius: 0.0058, trunk: 0.0035, taper: 0.75, needles: '#2a5e36', snow: 0.65 },
 };
 
 /** A snow-laden miniature conifer, base at y = 0. */
 function treeGeometry(shape: TreeShape, seed: number): THREE.BufferGeometry {
-  const trunkColor = new THREE.Color('#4a3526');
+  const trunkColor = new THREE.Color('#5e3f27');
   const needles = new THREE.Color(shape.needles);
-  const needlesLight = needles.clone().lerp(new THREE.Color('#4a6a48'), 0.35);
-  const snow = new THREE.Color('#e9eff5');
+  const needlesLight = needles.clone().lerp(new THREE.Color('#4f9a56'), 0.35);
+  const snow = new THREE.Color('#f6faff');
   const parts: THREE.BufferGeometry[] = [];
 
   const stem = new THREE.CylinderGeometry(0.0005, 0.0008, shape.trunk, 6, 1, true).toNonIndexed();
@@ -133,8 +133,8 @@ function rockGeometry(seed: number, flatten = 1): THREE.BufferGeometry {
     pos.setXYZ(i, v.x * k, v.y * k * flatten, v.z * k);
   }
   g.computeVertexNormals(); // flat: one normal per facet
-  const rock = new THREE.Color('#5f6268');
-  const snow = new THREE.Color('#eef3f9');
+  const rock = new THREE.Color('#66707f');
+  const snow = new THREE.Color('#f6faff');
   const normal = g.getAttribute('normal');
   const c = new THREE.Color();
   return colorize(g, (i) => c.copy(rock).lerp(snow, THREE.MathUtils.smoothstep(normal.getY(i), 0.5, 0.75)));
