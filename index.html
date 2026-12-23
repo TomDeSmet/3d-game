@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Hex Diorama</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <div class="hud">
+      <label for="board-size">Board</label>
+      <select id="board-size">
+        <option value="1">1×1</option>
+        <option value="2">2×2</option>
+        <option value="3" selected>3×3</option>
+      </select>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

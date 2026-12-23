@@ -1,0 +1,36 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #1b1714;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+#scene {
+  display: block;
+  width: 100vw;
+  height: 100dvh;
+  touch-action: none;
+}
+
+.hud {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(20, 16, 12, 0.65);
+  color: #f1e6d6;
+  font-size: 15px;
+  backdrop-filter: blur(6px);
+}
+
+.hud select {
+  font-size: 15px;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
