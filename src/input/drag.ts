@@ -102,7 +102,7 @@ export function createDragController(o: DragOptions): DragController {
   function updateCarried(state: DragState): void {
     const x = state.ground.x + state.offset.x;
     const z = state.ground.z + state.offset.z - state.floatZ;
-    figure.object.position.set(x, state.board.surfaceAt(x, z) + state.lift, z);
+    figure.object.position.set(x, state.board.standAt(x, z) + state.lift, z);
     const under = worldToAxial(x, z);
     state.hovered = isOnBoard(under, state.board.radius) ? under : null;
     state.board.setHighlights(state.legal, state.hovered);
@@ -182,13 +182,13 @@ export function createDragController(o: DragOptions): DragController {
     // Glide to the target tile and drop onto it.
     const start = figure.object.position.clone();
     const end = board.cellCentre(to);
-    const startLift = start.y - board.surfaceAt(start.x, start.z);
+    const startLift = start.y - board.standAt(start.x, start.z);
     settle = tweens.add(moved ? SETTLE_MS : RETURN_MS, (t) => {
       const k = easeOutCubic(t);
       const x = THREE.MathUtils.lerp(start.x, end.x, k);
       const z = THREE.MathUtils.lerp(start.z, end.z, k);
       // Glide over the snow, dropping the lift as it lands.
-      const ground = t < 1 ? board.surfaceAt(x, z) : end.y;
+      const ground = t < 1 ? board.standAt(x, z) : end.y;
       figure.object.position.set(x, ground + startLift * (1 - easeInQuad(t)), z);
     });
     if (moved) o.onMove?.(from, to);

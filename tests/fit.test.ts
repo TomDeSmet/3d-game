@@ -91,7 +91,8 @@ describe('board', () => {
     for (const h of board.cells) {
       const c = board.cellCentre(h);
       expect(Math.hypot(c.x, c.z)).toBeLessThan(baseRadius);
-      expect(c.y).toBeCloseTo(board.surfaceAt(c.x, c.z), 12);
+      expect(c.y).toBeLessThanOrEqual(board.surfaceAt(c.x, c.z)); // settled into the snow
+      expect(c.y).toBeGreaterThan(board.surfaceAt(c.x, c.z) - 0.004);
     }
     board.dispose();
   });

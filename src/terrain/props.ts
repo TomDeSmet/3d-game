@@ -7,26 +7,28 @@ import { slopeAt } from './terrainMesh';
 import type { MountainField } from './mountains';
 
 /**
- * Landscape props: snowy miniature pines in groves on the side and back
- * foothills, and snow-capped boulders scattered over the valley. Instanced,
- * one draw call per kind. Nothing is placed where it would block the camera's
- * view of the grid, and the cell centres (where the figure stands) stay clear.
+ * Landscape props, instanced (one draw call per kind):
+ * - three kinds of snowy conifer (slim spruce, classic pine, broad fir) in
+ *   groves on the foothills and small copses on the valley floor;
+ * - boulders and flat slabs, in clusters and as single stones.
+ * Off the board everything stays under the camera's sight lines; on the board
+ * the cell centres (where the figure stands) are kept clear.
  */
 
-export type PropKind = 'pine' | 'rock';
+export type TreeKind = 'spruce' | 'pine' | 'fir';
+export type PropKind = TreeKind | 'boulder' | 'slab';
+const TREE_KINDS: readonly TreeKind[] = ['spruce', 'pine', 'fir'];
 
 export interface PropInstance {
   kind: PropKind;
   position: THREE.Vector3;
   scale: number;
-  /** Non-uniform squash for rocks: [x, y, z]. */
+  /** Non-uniform scale: [x, y, z]. */
   stretch?: [number, number, number];
   rotationY: number;
   color: THREE.Color;
 }
 
-/** Height of a pine at scale 1, metres. */
-export const PINE_HEIGHT = 0.0184;
 /** Keep this much ground clear around each cell centre for the figure's base. */
 const CELL_CLEARANCE = 0.0145;
 
@@ -50,35 +52,50 @@ function raggedCone(radius: number, height: number, segments: number, seed: numb
   for (let i = 0; i < pos.count; i++) {
     if (pos.getY(i) > -height / 2 + 1e-6) continue; // only the rim
     const key = Math.round(Math.atan2(pos.getZ(i), pos.getX(i)) * 1000);
-    const k = 0.82 + 0.36 * hash2(key, seed, 5);
-    pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) - hash2(key, seed, 6) * height * 0.12, pos.getZ(i) * k);
+    const k = 0.8 + 0.4 * hash2(key, seed, 5);
+    pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) - hash2(key, seed, 6) * height * 0.14, pos.getZ(i) * k);
   }
   g.computeVertexNormals();
   return g;
 }
 
-/** A snow-laden miniature pine, base at y = 0. */
-function pineGeometry(): THREE.BufferGeometry {
-  const trunk = new THREE.Color('#4a3526');
-  const needles = new THREE.Color('#1f3326');
-  const needlesLight = new THREE.Color('#2b4331');
+interface TreeShape {
+  tiers: number;
+  /** Foliage height, bottom radius and trunk height, metres. */
+  height: number;
+  radius: number;
+  trunk: number;
+  /** How quickly the tiers narrow towards the top (higher = more conical). */
+  taper: number;
+  needles: string;
+  snow: number;
+}
+
+const TREE_SHAPES: Record<TreeKind, TreeShape> = {
+  spruce: { tiers: 7, height: 0.021, radius: 0.0036, trunk: 0.004, taper: 1.0, needles: '#1b2e23', snow: 0.6 },
+  pine: { tiers: 5, height: 0.0155, radius: 0.0047, trunk: 0.005, taper: 0.9, needles: '#1f3326', snow: 0.55 },
+  fir: { tiers: 4, height: 0.012, radius: 0.0058, trunk: 0.0035, taper: 0.75, needles: '#25392a', snow: 0.65 },
+};
+
+/** A snow-laden miniature conifer, base at y = 0. */
+function treeGeometry(shape: TreeShape, seed: number): THREE.BufferGeometry {
+  const trunkColor = new THREE.Color('#4a3526');
+  const needles = new THREE.Color(shape.needles);
+  const needlesLight = needles.clone().lerp(new THREE.Color('#4a6a48'), 0.35);
   const snow = new THREE.Color('#e9eff5');
   const parts: THREE.BufferGeometry[] = [];
 
-  const stem = new THREE.CylinderGeometry(0.00055, 0.0008, 0.005, 6, 1, true).toNonIndexed();
-  stem.translate(0, 0.0025, 0);
-  parts.push(colorize(stem, () => trunk));
+  const stem = new THREE.CylinderGeometry(0.0005, 0.0008, shape.trunk, 6, 1, true).toNonIndexed();
+  stem.translate(0, shape.trunk / 2, 0);
+  parts.push(colorize(stem, () => trunkColor));
 
-  const tiers: [number, number, number][] = [
-    // radius, height, base y
-    [0.0047, 0.0072, 0.0028],
-    [0.0039, 0.0064, 0.0062],
-    [0.003, 0.0056, 0.0094],
-    [0.002, 0.0048, 0.0123],
-    [0.0011, 0.0036, 0.0148],
-  ];
-  tiers.forEach(([r, h, y], t) => {
-    const cone = raggedCone(r, h, 10, t);
+  const tierHeight = (shape.height / shape.tiers) * 1.7;
+  for (let t = 0; t < shape.tiers; t++) {
+    const f = t / shape.tiers;
+    const r = shape.radius * (1 - f) ** shape.taper + 0.0007;
+    const h = tierHeight * (1 - f * 0.35);
+    const y = shape.trunk * 0.55 + f * (shape.height - tierHeight * 0.4);
+    const cone = raggedCone(r, h, 10, seed * 31 + t);
     cone.translate(0, y + h / 2, 0);
     const pos = cone.getAttribute('position');
     const c = new THREE.Color();
@@ -87,35 +104,51 @@ function pineGeometry(): THREE.BufferGeometry {
         const up = THREE.MathUtils.clamp((pos.getY(i) - y) / h, 0, 1); // 0 rim … 1 tip
         c.copy(needles).lerp(needlesLight, up * 0.5);
         // Snow sits on the upper surface of each tier, heaviest near the top of the tree.
-        return c.lerp(snow, THREE.MathUtils.smoothstep(up, 0.3, 0.75) * (0.55 + 0.1 * t));
+        return c.lerp(snow, THREE.MathUtils.smoothstep(up, 0.3, 0.75) * (shape.snow + 0.15 * f));
       }),
     );
-  });
+  }
   const merged = mergeGeometries(parts)!;
   for (const p of parts) p.dispose();
   return merged;
 }
 
-/** Irregular faceted boulder, unit radius, with snow on its upward-facing facets. */
-function rockGeometry(): THREE.BufferGeometry {
+/** Height of a tree of the given kind at scale 1. */
+function treeHeight(kind: TreeKind): number {
+  const s = TREE_SHAPES[kind];
+  return s.trunk * 0.55 + s.height + (s.height / s.tiers) * 0.7;
+}
+
+/**
+ * Irregular faceted stone, unit radius, with snow on its upward-facing facets.
+ * `flatten` squashes it vertically before the snow is painted, so slabs get
+ * snow caps that match their shape.
+ */
+function rockGeometry(seed: number, flatten = 1): THREE.BufferGeometry {
   const g = new THREE.DodecahedronGeometry(1, 1); // already non-indexed
   const pos = g.getAttribute('position');
   for (let i = 0; i < pos.count; i++) {
     const v = new THREE.Vector3().fromBufferAttribute(pos, i);
-    const k = 0.8 + 0.35 * hash2(Math.round(v.x * 50), Math.round(v.y * 50) * 31 + Math.round(v.z * 50), 7);
-    pos.setXYZ(i, v.x * k, v.y * k, v.z * k);
+    const k = 0.78 + 0.4 * hash2(Math.round(v.x * 50) + seed, Math.round(v.y * 50) * 31 + Math.round(v.z * 50), 7);
+    pos.setXYZ(i, v.x * k, v.y * k * flatten, v.z * k);
   }
   g.computeVertexNormals(); // flat: one normal per facet
-  const rock = new THREE.Color('#62656b');
+  const rock = new THREE.Color('#5f6268');
   const snow = new THREE.Color('#eef3f9');
   const normal = g.getAttribute('normal');
   const c = new THREE.Color();
-  return colorize(g, (i) => c.copy(rock).lerp(snow, THREE.MathUtils.smoothstep(normal.getY(i), 0.45, 0.7)));
+  return colorize(g, (i) => c.copy(rock).lerp(snow, THREE.MathUtils.smoothstep(normal.getY(i), 0.5, 0.75)));
 }
 
 let geometries: Record<PropKind, THREE.BufferGeometry> | undefined;
 function baseGeometries(): Record<PropKind, THREE.BufferGeometry> {
-  return (geometries ??= { pine: pineGeometry(), rock: rockGeometry() });
+  return (geometries ??= {
+    spruce: treeGeometry(TREE_SHAPES.spruce, 1),
+    pine: treeGeometry(TREE_SHAPES.pine, 2),
+    fir: treeGeometry(TREE_SHAPES.fir, 3),
+    boulder: rockGeometry(0),
+    slab: rockGeometry(17, 0.45),
+  });
 }
 
 // --- Scattering -----------------------------------------------------------------
@@ -127,13 +160,14 @@ export interface ScatterOptions {
   seed?: number;
 }
 
-/** Deterministic placement of pines and boulders over the landscape. */
+/** Deterministic placement of trees and rocks over the landscape. */
 export function scatterProps({ boardRadius, terrainRadius, field, seed = 3 }: ScatterOptions): PropInstance[] {
   const random = rng(seed * 977 + boardRadius);
   const cells = generateBoard(boardRadius).map(axialToWorld);
   const apothem = (terrainRadius * Math.sqrt(3)) / 2;
   const out: PropInstance[] = [];
-  const tint = (k: number) => new THREE.Color().setScalar(k);
+  const tint = (lo: number) => new THREE.Color().setScalar(lo + random() * (1 - lo));
+  const randomPoint = () => ({ x: (random() * 2 - 1) * terrainRadius, z: (random() * 2 - 1) * apothem });
 
   const insidePlinth = (x: number, z: number, margin: number) => {
     for (const deg of [30, 90, 150]) {
@@ -143,43 +177,84 @@ export function scatterProps({ boardRadius, terrainRadius, field, seed = 3 }: Sc
     return true;
   };
   const clearOfCells = (x: number, z: number) => cells.every((c) => Math.hypot(x - c.x, z - c.z) > CELL_CLEARANCE);
-  const clearOf = (x: number, z: number, gap: number) => out.every((p) => Math.hypot(x - p.position.x, z - p.position.z) > gap);
-  /** The prop's top must stay under every camera→grid sight line. */
-  const belowSightLines = (x: number, z: number, top: number) => top < field.sightCapAt(x, z, 0.002);
+  const clearOf = (x: number, z: number, gap: number) => out.every((p) => Math.hypot(x - p.position.x, z - p.position.z) > gap * 0.5 + p.scale * 0.003);
+  /** Off the board, the prop's top must stay under every camera→grid sight line. */
+  const visibleOk = (x: number, z: number, top: number, onBoard: boolean) => onBoard || top < field.sightCapAt(x, z, 0.002);
+  const nearIce = (x: number, z: number, r: number) =>
+    field.iceAt(x, z) > 0.01 || field.iceAt(x + r, z) > 0.01 || field.iceAt(x - r, z) > 0.01 || field.iceAt(x, z + r) > 0.01 || field.iceAt(x, z - r) > 0.01;
 
-  // Pines: groves on gentle foothill slopes at the sides and back.
-  const pineTarget = 26 + boardRadius * 14;
-  for (let tries = 0; tries < pineTarget * 40 && out.length < pineTarget; tries++) {
-    const x = (random() * 2 - 1) * terrainRadius;
-    const z = (random() * 2 - 1) * apothem;
-    if (!insidePlinth(x, z, 0.006)) continue;
-    const d = field.distanceFromBoard(x, z);
-    if (d < 0.004 || d > 0.04) continue;
-    const back = (1 - z / Math.max(1e-9, Math.hypot(x, z))) / 2;
-    if (back < 0.3) continue; // keep the camera side open
-    if (fbm2(x * 35, z * 35, 2, seed + 40) < 0.5) continue; // groves, not an even spread
+  const addTree = (x: number, z: number, scale: number, kind: TreeKind) => {
+    const onBoard = field.distanceFromBoard(x, z) === 0;
+    if (!insidePlinth(x, z, 0.005) || (onBoard && !clearOfCells(x, z)) || nearIce(x, z, 0.003)) return false;
+    if (slopeAt(field.heightAt, x, z) > 0.25) return false;
     const y = field.heightAt(x, z);
-    if (y - PLINTH_TOP_Y > 0.022 || slopeAt(field.heightAt, x, z) > 0.18 || field.iceAt(x, z) > 0.01) continue;
-    const scale = 0.55 + random() * 0.55;
-    if (!belowSightLines(x, z, y + PINE_HEIGHT * scale) || !clearOf(x, z, 0.0045 * scale + 0.002)) continue;
-    out.push({ kind: 'pine', position: new THREE.Vector3(x, y - 0.0004, z), scale, rotationY: random() * Math.PI * 2, color: tint(0.88 + random() * 0.12) });
+    if (!visibleOk(x, z, y + treeHeight(kind) * scale, onBoard) || !clearOf(x, z, 0.007 * scale)) return false;
+    const w = 0.85 + random() * 0.3;
+    out.push({ kind, position: new THREE.Vector3(x, y - 0.0004, z), scale, stretch: [w, 1, w], rotationY: random() * Math.PI * 2, color: tint(0.82) });
+    return true;
+  };
+  /** Mostly spruce up high and in dense groves, firs lower down, pines everywhere. */
+  const pickTree = (x: number, z: number): TreeKind => {
+    const n = fbm2(x * 50 + 9, z * 50, 2, seed + 41) + (field.heightAt(x, z) - PLINTH_TOP_Y) * 12;
+    return n > 0.62 ? 'spruce' : n < 0.42 ? 'fir' : TREE_KINDS[Math.floor(random() * 3)];
+  };
+
+  // Foothill groves all around the valley (sight lines keep the camera's view open).
+  const groveTarget = 50 + boardRadius * 35;
+  for (let tries = 0, n = 0; tries < groveTarget * 50 && n < groveTarget; tries++) {
+    const { x, z } = randomPoint();
+    const d = field.distanceFromBoard(x, z);
+    if (d < 0.003 || d > 0.045 || fbm2(x * 32, z * 32, 2, seed + 40) < 0.45) continue;
+    if (field.heightAt(x, z) - PLINTH_TOP_Y > 0.03) continue;
+    if (addTree(x, z, 0.5 + random() * 0.6, pickTree(x, z))) n++;
   }
 
-  // Boulders: a few on the valley floor between cells, more at the foot of the slopes.
-  const rockTarget = 20 + boardRadius * 22;
-  for (let tries = 0, placed = 0; tries < rockTarget * 40 && placed < rockTarget; tries++) {
-    const x = (random() * 2 - 1) * terrainRadius;
-    const z = (random() * 2 - 1) * apothem;
-    if (!insidePlinth(x, z, 0.003)) continue;
-    const d = field.distanceFromBoard(x, z);
-    if (d === 0 ? random() > 0.35 || !clearOfCells(x, z) : d > 0.03) continue;
-    if (field.iceAt(x, z) > 0.01 || slopeAt(field.heightAt, x, z) > 0.3) continue;
-    const size = (d === 0 ? 0.0008 : 0.0012) + random() * (d === 0 ? 0.0012 : 0.0022);
-    const stretch: [number, number, number] = [0.8 + random() * 0.5, 0.45 + random() * 0.35, 0.8 + random() * 0.5];
+  // Small copses on the valley floor, between the cells.
+  const copseTarget = Math.round(generateBoard(boardRadius).length * 1.1);
+  for (let tries = 0, n = 0; tries < copseTarget * 60 && n < copseTarget; tries++) {
+    const { x, z } = randomPoint();
+    if (field.distanceFromBoard(x, z) > 0 || fbm2(x * 40 + 3, z * 40, 2, seed + 42) < 0.56) continue;
+    if (addTree(x, z, 0.35 + random() * 0.35, pickTree(x, z))) n++;
+  }
+
+  // Rocks: clusters (outcrops, often on hilltops and at the foot of slopes) plus single stones.
+  const addRock = (x: number, z: number, size: number) => {
+    const onBoard = field.distanceFromBoard(x, z) === 0;
+    if (!insidePlinth(x, z, 0.003) || (onBoard && !clearOfCells(x, z)) || field.iceAt(x, z) > 0.01) return false;
+    if (slopeAt(field.heightAt, x, z) > 0.35) return false;
+    const slab = random() < 0.35;
+    const stretch: [number, number, number] = slab
+      ? [1 + random() * 0.5, 0.8 + random() * 0.4, 0.8 + random() * 0.4]
+      : [0.8 + random() * 0.5, 0.55 + random() * 0.4, 0.8 + random() * 0.5];
     const y = field.heightAt(x, z);
-    if (!belowSightLines(x, z, y + size * stretch[1]) || !clearOf(x, z, size * 1.6)) continue;
-    out.push({ kind: 'rock', position: new THREE.Vector3(x, y, z), scale: size, stretch, rotationY: random() * Math.PI * 2, color: tint(0.85 + random() * 0.15) });
-    placed++;
+    if (!visibleOk(x, z, y + size * stretch[1], onBoard) || !clearOf(x, z, size * 1.5)) return false;
+    out.push({ kind: slab ? 'slab' : 'boulder', position: new THREE.Vector3(x, y, z), scale: size, stretch, rotationY: random() * Math.PI * 2, color: tint(0.8) });
+    return true;
+  };
+  const clusterTarget = 8 + boardRadius * 7;
+  // Every other hill gets an outcrop on its crown; the rest of the clusters land anywhere.
+  const crowns = field.hills.filter((_, i) => i % 2 === 0);
+  for (let tries = 0, n = 0; tries < clusterTarget * 40 && n < clusterTarget; tries++) {
+    const crown = crowns[tries]; // each crown gets one attempt, then random spots
+    const { x, z } = crown
+      ? { x: crown.x + (random() - 0.5) * crown.r * 0.4, z: crown.z + (random() - 0.5) * crown.r * 0.4 }
+      : randomPoint();
+    if (field.distanceFromBoard(x, z) > 0.035) continue;
+    const big = 0.0015 + random() * 0.0015;
+    if (!addRock(x, z, big)) continue;
+    n++;
+    const members = 2 + Math.floor(random() * 5);
+    for (let m = 0; m < members; m++) {
+      const a = random() * Math.PI * 2;
+      const r = big * (1.4 + random() * 2.2);
+      addRock(x + r * Math.cos(a), z + r * Math.sin(a), big * (0.3 + random() * 0.6));
+    }
+  }
+  const stoneTarget = 25 + boardRadius * 20;
+  for (let tries = 0, n = 0; tries < stoneTarget * 30 && n < stoneTarget; tries++) {
+    const { x, z } = randomPoint();
+    if (field.distanceFromBoard(x, z) > 0.035) continue;
+    if (addRock(x, z, 0.0005 + random() * 0.0012)) n++;
   }
   return out;
 }
@@ -195,10 +270,8 @@ export function createPropMeshes(props: readonly PropInstance[]): PropMeshes {
   const group = new THREE.Group();
   group.name = 'props';
   const geos = baseGeometries();
-  const materials: Record<PropKind, THREE.Material> = {
-    pine: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
-    rock: new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 }),
-  };
+  const treeMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+  const rockMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 });
 
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
@@ -208,14 +281,15 @@ export function createPropMeshes(props: readonly PropInstance[]): PropMeshes {
   for (const kind of Object.keys(geos) as PropKind[]) {
     const list = props.filter((x) => x.kind === kind);
     if (list.length === 0) continue;
-    const mesh = new THREE.InstancedMesh(geos[kind], materials[kind], list.length);
+    const isRock = kind === 'boulder' || kind === 'slab';
+    const mesh = new THREE.InstancedMesh(geos[kind], isRock ? rockMaterial : treeMaterial, list.length);
     mesh.name = `props-${kind}`;
     list.forEach((prop, i) => {
       q.setFromAxisAngle(up, prop.rotationY);
       const [sx, sy, sz] = prop.stretch ?? [1, 1, 1];
       s.set(prop.scale * sx, prop.scale * sy, prop.scale * sz);
       p.copy(prop.position);
-      if (kind === 'rock') p.y += prop.scale * sy * 0.25; // half-buried in the snow
+      if (isRock) p.y += prop.scale * sy * 0.25; // half-buried in the snow
       m.compose(p, q, s);
       mesh.setMatrixAt(i, m);
       mesh.setColorAt(i, prop.color);
@@ -230,7 +304,8 @@ export function createPropMeshes(props: readonly PropInstance[]): PropMeshes {
     group,
     dispose() {
       group.removeFromParent();
-      for (const mat of Object.values(materials)) mat.dispose();
+      treeMaterial.dispose();
+      rockMaterial.dispose();
       for (const child of group.children) (child as THREE.InstancedMesh).dispose();
     },
   };

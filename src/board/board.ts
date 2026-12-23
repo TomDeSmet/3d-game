@@ -21,6 +21,8 @@ export const VALLEY_Y = PLINTH_TOP_Y + VALLEY_BASE;
  * a lifted figure on the snow (valley + figure + lift ≈ 5.2 cm).
  */
 const FRAME_HEADROOM = MOUNTAIN_MAX_HEIGHT + 0.004;
+/** Radius of the figure's base, for settling it into the snow. */
+const BASE_RADIUS = 0.0115;
 
 export interface Board {
   readonly radius: number;
@@ -36,7 +38,12 @@ export interface Board {
   readonly boundsPoints: readonly THREE.Vector3[];
   /** Height of the landscape surface at a point. */
   surfaceAt(x: number, z: number): number;
-  /** The point on the snow at a cell's centre. */
+  /**
+   * Height at which the figure's base rests at (x, z): the lowest snow under the
+   * base, so on a slope it settles into the snow instead of floating.
+   */
+  standAt(x: number, z: number): number;
+  /** Where the figure stands on a cell: its centre, at `standAt` height. */
   cellCentre(h: Hex): THREE.Vector3;
   /**
    * Outlines the `legal` cells; if `hovered` is one of them it is filled in.
@@ -90,6 +97,15 @@ export function createBoard(radius: number): Board {
   const props = createPropMeshes(scatterProps({ boardRadius: radius, terrainRadius, field: mountains }));
   group.add(props.group);
 
+  const standAt = (x: number, z: number) => {
+    let y = mountains.heightAt(x, z);
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4;
+      y = Math.min(y, mountains.heightAt(x + BASE_RADIUS * Math.cos(a), z + BASE_RADIUS * Math.sin(a)));
+    }
+    return y;
+  };
+
   return {
     radius,
     group,
@@ -98,9 +114,10 @@ export function createBoard(radius: number): Board {
     mountains,
     boundsPoints,
     surfaceAt: mountains.heightAt,
+    standAt,
     cellCentre(h) {
       const { x, z } = axialToWorld(h);
-      return new THREE.Vector3(x, mountains.heightAt(x, z), z);
+      return new THREE.Vector3(x, standAt(x, z), z);
     },
     setHighlights: grid.setHighlights,
     dispose() {

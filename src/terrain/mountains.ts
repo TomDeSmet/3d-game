@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { axialToWorld, generateBoard, hexCorners, isOnBoard, worldToAxial, type Point2 } from '../hex/hexMath';
 import { MOUNTAIN_MAX_HEIGHT, PLINTH_TOP_Y } from '../board/dimensions';
-import { fbm2, ridged2 } from '../util/noise';
+import { fbm2, ridged2, rng } from '../util/noise';
 import { dropletErosion, thermalErosion } from './erosion';
 
 /**
@@ -81,12 +81,14 @@ const FEATURE_SIZE = 0.06;
 /** Clearance kept below every camera→tile sight line. */
 const SIGHT_CLEARANCE = 0.002;
 /** Snow depth of the valley floor above the plinth top, and how much drifts vary it. */
-export const VALLEY_BASE = 0.004;
+export const VALLEY_BASE = 0.005;
 const DRIFT_HEIGHT = 0.0024;
+/** Broad rise and fall of the valley floor. */
+const UNDULATION = 0.0015;
 /** The frozen stream's ice lies this far below the valley floor. */
 const ICE_DEPTH = 0.0012;
 /** Lowest the valley surface gets (the ice); sight lines are aimed this low, conservatively. */
-export const VALLEY_MIN = VALLEY_BASE - ICE_DEPTH - DRIFT_HEIGHT;
+export const VALLEY_MIN = Math.max(0, VALLEY_BASE - ICE_DEPTH - DRIFT_HEIGHT - UNDULATION);
 /** Simulation grid spacing. */
 const CELL = 0.001;
 /** Height of one rock terrace, and how strongly terraces are imposed (0..1). */
@@ -126,6 +128,8 @@ export interface MountainField {
   iceAt(x: number, z: number): number;
   /** Material roughness: glossy ice, soft snow, rough rock. */
   roughnessAt(x: number, z: number): number;
+  /** The valley's scattered hills (centre, radius, height), e.g. for placing outcrops on top. */
+  readonly hills: readonly { x: number; z: number; r: number; h: number }[];
 }
 
 interface Grids {
@@ -145,6 +149,30 @@ interface Grids {
 
 const cache = new Map<string, Grids>();
 
+interface PathPoint {
+  x: number;
+  z: number;
+  /** Half-width of the stream here. */
+  w: number;
+}
+interface Hill {
+  x: number;
+  z: number;
+  r: number;
+  h: number;
+}
+interface Valley {
+  /** Signed distance to the nearest stream bank per grid cell (negative on the ice). */
+  streamSD: Float32Array;
+  hills: Hill[];
+}
+const valleyCache = new Map<string, Valley>();
+function cachedValley(key: string, make: () => Valley): Valley {
+  let v = valleyCache.get(key);
+  if (!v) valleyCache.set(key, (v = make()));
+  return v;
+}
+
 export function createMountainField(o: MountainFieldOptions): MountainField {
   const outline = boardOutline(o.boardRadius);
   const seed = o.seed ?? 7;
@@ -153,47 +181,138 @@ export function createMountainField(o: MountainFieldOptions): MountainField {
   const targetY = o.sightTargetY ?? PLINTH_TOP_Y + VALLEY_MIN;
   const extent = Math.max(1, o.boardRadius) * 0.05; // ≈ board radius in metres
 
-  /** Centre line of the stream: meanders across the valley behind the centre, left to right. */
-  function streamCentreZ(x: number): number {
-    return (
-      -0.3 * extent +
-      0.12 * extent * Math.sin(x * 31 + seed) +
-      0.07 * extent * Math.sin(x * 67 + seed * 2.3) +
-      0.03 * (fbm2(x * 18, 3.7, 3, seed + 31) - 0.5)
-    );
+  // Simulation grid layout (shared by every map below).
+  const pad = 8 * CELL;
+  const x0 = -o.terrainRadius - pad;
+  const z0 = -(o.terrainRadius * Math.sqrt(3)) / 2 - pad;
+  const nx = Math.ceil((2 * (o.terrainRadius + pad)) / CELL) + 1;
+  const nz = Math.ceil((-2 * z0) / CELL) + 1;
+
+  function sampleGrid(map: Float32Array, x: number, z: number): number {
+    const fx = Math.min(nx - 1.001, Math.max(0, (x - x0) / CELL));
+    const fz = Math.min(nz - 1.001, Math.max(0, (z - z0) / CELL));
+    const ix = Math.floor(fx);
+    const iz = Math.floor(fz);
+    const tx = fx - ix;
+    const tz = fz - iz;
+    const i = iz * nx + ix;
+    return map[i] * (1 - tx) * (1 - tz) + map[i + 1] * tx * (1 - tz) + map[i + nx] * (1 - tx) * tz + map[i + nx + 1] * tx * tz;
   }
 
-  /** Distance from the stream's centre line, and the stream's half-width there. */
-  function streamDistance(x: number, z: number): { d: number; width: number } {
-    const zc = streamCentreZ(x);
-    const slope = (streamCentreZ(x + 0.0005) - streamCentreZ(x - 0.0005)) / 0.001;
-    return { d: Math.abs(z - zc) / Math.sqrt(1 + slope * slope), width: 0.0032 + 0.0016 * fbm2(x * 40, 9.1, 2, seed + 32) };
-  }
+  const valley = cachedValley(JSON.stringify([o.boardRadius, o.terrainRadius, seed]), () => buildValley());
 
-  /** 1 on the stream's ice, 0 outside, with a crisp edge (colour and gloss). */
+  /** 1 on the streams' ice, 0 outside, with a crisp edge (colour and gloss). */
   function iceAt(x: number, z: number): number {
-    const { d, width } = streamDistance(x, z);
-    return 1 - smoothstep(d, width * 0.75, width);
+    return 1 - smoothstep(sampleGrid(valley.streamSD, x, z), -0.0005, 0);
   }
 
   /**
-   * How far the channel is cut in (0..1). Wider and softer than the ice edge so
+   * How far a channel is cut in (0..1). Wider and softer than the ice edge so
    * the banks slope gently: no bank is steep enough to hide the ice behind it.
    */
   function channelAt(x: number, z: number): number {
-    const { d, width } = streamDistance(x, z);
-    return 1 - smoothstep(d, width * 0.55, width + 0.004);
+    return 1 - smoothstep(sampleGrid(valley.streamSD, x, z), -0.0008, 0.004);
   }
 
-  /** Snowy valley surface (metres above the plinth top): drifts, wind ripples, stream. */
+  /** Scattered snowy hills: smooth bumps that add up. */
+  function hillsAt(x: number, z: number): number {
+    let h = 0;
+    for (const hill of valley.hills) {
+      const d2 = ((x - hill.x) ** 2 + (z - hill.z) ** 2) / (hill.r * hill.r);
+      if (d2 < 1) h += hill.h * (1 - d2) ** 2;
+    }
+    return h;
+  }
+
+  /** Snowy valley surface (metres above the plinth top): undulation, hills, drifts, ripples, streams. */
   function valleyHeight(x: number, z: number): number {
+    const undulation = (fbm2(x * 9 + 40, z * 9, 3, seed + 23) - 0.5) * 2 * UNDULATION;
     const drifts =
       ((fbm2(x * 22 + 3, z * 22, 3, seed + 20) - 0.5) * 1.5 + (fbm2(x * 70, z * 70, 2, seed + 22) - 0.5) * 0.5) * DRIFT_HEIGHT;
     // Wind ripples (sastrugi), stretched across the prevailing wind.
     const ripples = (fbm2(x * 80 + z * 30, z * 220 - x * 50, 2, seed + 21) - 0.5) * 0.0007;
-    const snow = VALLEY_BASE + drifts + ripples;
-    // The channel flattens the drifts and dips to the ice.
+    const snow = VALLEY_BASE + undulation + hillsAt(x, z) + drifts + ripples;
+    // The channel flattens everything and dips to the ice, which lies in the lowest ground.
     return THREE.MathUtils.lerp(snow, VALLEY_BASE - ICE_DEPTH, channelAt(x, z));
+  }
+
+  /** Stream paths, their distance map, and the hills (which keep clear of the streams). */
+  function buildValley(): Valley {
+    const random = rng(seed * 4093 + o.boardRadius);
+    const r = o.terrainRadius;
+    const apothem = (r * Math.sqrt(3)) / 2;
+    const step = 0.0012;
+
+    // Main stream: an irregular meander from the left side to the right, behind the centre,
+    // narrowing and widening, with a few frozen pools.
+    const zBase = -0.28 * extent + 0.12 * extent * (random() - 0.5);
+    const mainZ = (x: number) =>
+      zBase + 0.5 * extent * (fbm2(x * 9, 1.3, 3, seed + 31) - 0.5) + 0.22 * extent * (fbm2(x * 26, 5.1, 2, seed + 33) - 0.5);
+    const main: PathPoint[] = [];
+    for (let x = -r - 0.01; x <= r + 0.01; x += step) {
+      const narrow = 0.0013 + 0.0022 * fbm2(x * 30, 2.2, 2, seed + 34);
+      const pool = 0.0045 * smoothstep(fbm2(x * 11, 7.7, 2, seed + 35), 0.6, 0.72);
+      main.push({ x, z: mainZ(x), w: narrow + pool });
+    }
+
+    // Side stream: from a gully in the back-right mountains down to the main stream.
+    const joinX = (0.15 + 0.3 * random()) * extent;
+    const start = { x: (0.55 + 0.25 * random()) * r, z: -apothem * 0.92 };
+    const end = { x: joinX, z: mainZ(joinX) };
+    const length = Math.hypot(end.x - start.x, end.z - start.z);
+    const perp = { x: -(end.z - start.z) / length, z: (end.x - start.x) / length };
+    const side: PathPoint[] = [];
+    for (let t = 0; t <= 1; t += step / length) {
+      const wiggle = 0.35 * extent * (fbm2(t * 4, 3.3, 3, seed + 36) - 0.5) * Math.sin(Math.PI * t);
+      side.push({
+        x: THREE.MathUtils.lerp(start.x, end.x, t) + perp.x * wiggle,
+        z: THREE.MathUtils.lerp(start.z, end.z, t) + perp.z * wiggle,
+        w: THREE.MathUtils.lerp(0.0007, 0.0014, t),
+      });
+    }
+
+    // Signed distance to the nearest stream bank (negative on the ice), rasterised per segment.
+    const streamSD = new Float32Array(nx * nz).fill(1);
+    const reach = 0.009;
+    for (const path of [main, side]) {
+      for (let k = 1; k < path.length; k++) {
+        const a = path[k - 1];
+        const b = path[k];
+        const ix0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - reach - x0) / CELL));
+        const ix1 = Math.min(nx - 1, Math.ceil((Math.max(a.x, b.x) + reach - x0) / CELL));
+        const iz0 = Math.max(0, Math.floor((Math.min(a.z, b.z) - reach - z0) / CELL));
+        const iz1 = Math.min(nz - 1, Math.ceil((Math.max(a.z, b.z) + reach - z0) / CELL));
+        const ex = b.x - a.x;
+        const ez = b.z - a.z;
+        const len2 = ex * ex + ez * ez;
+        for (let iz = iz0; iz <= iz1; iz++) {
+          for (let ix = ix0; ix <= ix1; ix++) {
+            const px = x0 + ix * CELL;
+            const pz = z0 + iz * CELL;
+            const t = Math.max(0, Math.min(1, ((px - a.x) * ex + (pz - a.z) * ez) / len2));
+            const d = Math.hypot(px - (a.x + t * ex), pz - (a.z + t * ez)) - THREE.MathUtils.lerp(a.w, b.w, t);
+            const i = iz * nx + ix;
+            if (d < streamSD[i]) streamSD[i] = d;
+          }
+        }
+      }
+    }
+
+    // Hills: gentle snowy mounds anywhere in the valley, never on a stream.
+    const hills: Hill[] = [];
+    const target = 6 + 6 * o.boardRadius;
+    for (let tries = 0; tries < target * 30 && hills.length < target; tries++) {
+      const x = (random() * 2 - 1) * r;
+      const z = (random() * 2 - 1) * apothem;
+      const hr = 0.015 + 0.022 * random();
+      if (sampleGrid(streamSD, x, z) < hr * 0.8) continue;
+      // Height ≤ 0.35·radius keeps the steepest slope under ~28°. Hills reaching into the
+      // grid stay gentler (≤ 0.2·radius, ~17°) so the figure never stands on a steep slope.
+      const onGrid = distanceFromBoard(x, z) < hr;
+      const h = (onGrid ? 0.1 + 0.1 * random() : 0.15 + 0.2 * random()) * hr;
+      hills.push({ x, z, r: hr, h: Math.min(onGrid ? 0.004 : 0.0065, h) });
+    }
+    return { streamSD, hills };
   }
 
   function distanceFromBoard(x: number, z: number): number {
@@ -250,12 +369,6 @@ export function createMountainField(o: MountainFieldOptions): MountainField {
   }
 
   function buildGrids(): Grids {
-    const r = o.terrainRadius;
-    const pad = 8 * CELL;
-    const x0 = -r - pad;
-    const z0 = -(r * Math.sqrt(3)) / 2 - pad;
-    const nx = Math.ceil((2 * (r + pad)) / CELL) + 1;
-    const nz = Math.ceil((-2 * z0) / CELL) + 1;
     const count = nx * nz;
     const dist = new Float32Array(count);
     const h = new Float32Array(count);
@@ -338,18 +451,7 @@ export function createMountainField(o: MountainFieldOptions): MountainField {
   if (!grids) cache.set(key, (grids = buildGrids()));
   const g = grids;
 
-  function bilinear(map: Float32Array, x: number, z: number): number {
-    const fx = Math.min(g.nx - 1.001, Math.max(0, (x - g.x0) / CELL));
-    const fz = Math.min(g.nz - 1.001, Math.max(0, (z - g.z0) / CELL));
-    const ix = Math.floor(fx);
-    const iz = Math.floor(fz);
-    const tx = fx - ix;
-    const tz = fz - iz;
-    const i = iz * g.nx + ix;
-    return (
-      map[i] * (1 - tx) * (1 - tz) + map[i + 1] * tx * (1 - tz) + map[i + g.nx] * (1 - tx) * tz + map[i + g.nx + 1] * tx * tz
-    );
-  }
+  const bilinear = sampleGrid;
 
   function heightAt(x: number, z: number): number {
     return PLINTH_TOP_Y + bilinear(g.height, x, z);
@@ -375,6 +477,7 @@ export function createMountainField(o: MountainFieldOptions): MountainField {
     sightCapAt,
     distanceFromBoard,
     iceAt,
+    hills: valley.hills,
     roughnessAt: (x, z) => THREE.MathUtils.lerp(0.82, 0.1, iceAt(x, z)),
   };
 }
@@ -382,8 +485,8 @@ export function createMountainField(o: MountainFieldOptions): MountainField {
 // --- Painting ---------------------------------------------------------------
 
 const C = {
-  snow: new THREE.Color('#f3f7fd'),
-  snowWarm: new THREE.Color('#f4f1ec'),
+  snow: new THREE.Color('#e9eef6'),
+  snowWarm: new THREE.Color('#ece8e2'),
   snowShade: new THREE.Color('#b9c8e0'),
   dryGrass: new THREE.Color('#7b6c4c'),
   scree: new THREE.Color('#8a8c90'),
@@ -422,7 +525,10 @@ function paint(x: number, z: number, h: number, slope: number, p: PaintInputs, o
 
   // Snow, faintly warmer where the wind has crusted it, blue-shaded in hollows.
   out.copy(C.snow).lerp(C.snowWarm, smoothstep(n, 0.5, 0.8) * 0.5);
-  out.lerp(C.snowShade, Math.min(1, (1 - p.ao) * 1.5 + fine * 0.12));
+  out.lerp(C.snowShade, Math.min(1, (1 - p.ao) * 2.2 + fine * 0.12));
+  // Painted relief: snow on a flank is shaded softly by its steepness, so hills read.
+  const steepness = Math.sqrt(Math.min(1, slope * 2)); // ≈ sin(slope angle)
+  out.multiplyScalar(1 - Math.min(0.22, steepness * 0.4));
 
   // Wind-scoured knolls on the lower slopes: dry grass and stones show through.
   const scoured = smoothstep(p.convexity + (fine - 0.5) * 0.15, 0.12, 0.3) * (1 - smoothstep(h, 0.012, 0.022));

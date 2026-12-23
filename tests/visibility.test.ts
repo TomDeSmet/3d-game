@@ -53,12 +53,12 @@ describe('winter landscape', () => {
   it.each([1, 2, 3])('radius %i: gentle snow over the grid, low at the front, tall peaks at the back', (radius) => {
     const board = createBoard(radius);
     const field = board.mountains;
-    // The valley under the grid is snow a few millimetres deep, varying gently.
+    // The valley under the grid is snow a few millimetres deep, rising into low hills here and there.
     for (const h of board.cells) {
       const c = axialToWorld(h);
       const y = field.heightAt(c.x, c.z) - PLINTH_TOP_Y;
       expect(y).toBeGreaterThan(0);
-      expect(y).toBeLessThan(VALLEY_BASE * 2);
+      expect(y).toBeLessThan(VALLEY_BASE + 0.008);
     }
     const r = board.plinth.terrainRadius;
     const apothem = (r * Math.sqrt(3)) / 2;
