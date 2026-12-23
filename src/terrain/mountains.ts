@@ -5,10 +5,10 @@ import { fbm2, ridged2 } from '../util/noise';
 import { dropletErosion, thermalErosion } from './erosion';
 
 /**
- * The mountain ring: a height field over the plinth top that is flat under the
- * tiles and rises into mountains in the margin — low foothills on the camera
- * (+z) side, high peaks along the back — and is capped so it never blocks the
- * camera's view of any tile.
+ * The winter landscape on the plinth top: a snowy valley (drifts, wind ripples,
+ * a frozen stream) under the hex grid, ringed by mountains — low foothills on
+ * the camera (+z) side, high peaks along the back — capped so they never block
+ * the camera's view of any grid cell.
  *
  * Pipeline, on a 1.5 mm grid: warped ridged-noise massifs → droplet erosion
  * (gullies, sediment fans) → light thermal erosion (no needle spikes) → fade to
@@ -80,6 +80,13 @@ const RISE_DISTANCE = 0.03;
 const FEATURE_SIZE = 0.06;
 /** Clearance kept below every camera→tile sight line. */
 const SIGHT_CLEARANCE = 0.002;
+/** Snow depth of the valley floor above the plinth top, and how much drifts vary it. */
+export const VALLEY_BASE = 0.004;
+const DRIFT_HEIGHT = 0.0024;
+/** The frozen stream's ice lies this far below the valley floor. */
+const ICE_DEPTH = 0.0012;
+/** Lowest the valley surface gets (the ice); sight lines are aimed this low, conservatively. */
+export const VALLEY_MIN = VALLEY_BASE - ICE_DEPTH - DRIFT_HEIGHT;
 /** Simulation grid spacing. */
 const CELL = 0.001;
 /** Height of one rock terrace, and how strongly terraces are imposed (0..1). */
@@ -92,8 +99,8 @@ export interface MountainFieldOptions {
   boardRadius: number;
   /** Circumradius of the terrain block (plinth top). */
   terrainRadius: number;
-  /** Tile-top height the sight lines aim at. */
-  tileTopY: number;
+  /** Height the sight lines aim at on the board (defaults to the lowest valley surface). */
+  sightTargetY?: number;
   /** Every camera position the game may use (one per screen shape, see fit.ts). */
   cameras: readonly THREE.Vector3[];
   seed?: number;
@@ -108,10 +115,17 @@ export interface MountainField {
   heightAt(x: number, z: number): number;
   /** Painted-model surface colour at a point, given its height and slope (1 − normal.y). */
   colorAt(x: number, z: number, height: number, slope: number, out: THREE.Color): THREE.Color;
-  /** Highest the surface may be at (x, z) without blocking any sight line (Infinity if unconstrained). */
-  sightCapAt(x: number, z: number): number;
+  /**
+   * Highest something may reach at (x, z) without blocking any sight line, keeping
+   * `clearance` below them (Infinity if unconstrained).
+   */
+  sightCapAt(x: number, z: number, clearance?: number): number;
   /** Distance from (x, z) to the nearest tile, 0 on the board. */
   distanceFromBoard(x: number, z: number): number;
+  /** 1 on the frozen stream's ice, 0 elsewhere (smooth at the banks). */
+  iceAt(x: number, z: number): number;
+  /** Material roughness: glossy ice, soft snow, rough rock. */
+  roughnessAt(x: number, z: number): number;
 }
 
 interface Grids {
@@ -136,6 +150,51 @@ export function createMountainField(o: MountainFieldOptions): MountainField {
   const seed = o.seed ?? 7;
   const { front: heightFront, back: heightBack } = o.heights ?? { front: HEIGHT_FRONT, back: HEIGHT_BACK };
   const erosion = o.erosion ?? true;
+  const targetY = o.sightTargetY ?? PLINTH_TOP_Y + VALLEY_MIN;
+  const extent = Math.max(1, o.boardRadius) * 0.05; // ≈ board radius in metres
+
+  /** Centre line of the stream: meanders across the valley behind the centre, left to right. */
+  function streamCentreZ(x: number): number {
+    return (
+      -0.3 * extent +
+      0.12 * extent * Math.sin(x * 31 + seed) +
+      0.07 * extent * Math.sin(x * 67 + seed * 2.3) +
+      0.03 * (fbm2(x * 18, 3.7, 3, seed + 31) - 0.5)
+    );
+  }
+
+  /** Distance from the stream's centre line, and the stream's half-width there. */
+  function streamDistance(x: number, z: number): { d: number; width: number } {
+    const zc = streamCentreZ(x);
+    const slope = (streamCentreZ(x + 0.0005) - streamCentreZ(x - 0.0005)) / 0.001;
+    return { d: Math.abs(z - zc) / Math.sqrt(1 + slope * slope), width: 0.0032 + 0.0016 * fbm2(x * 40, 9.1, 2, seed + 32) };
+  }
+
+  /** 1 on the stream's ice, 0 outside, with a crisp edge (colour and gloss). */
+  function iceAt(x: number, z: number): number {
+    const { d, width } = streamDistance(x, z);
+    return 1 - smoothstep(d, width * 0.75, width);
+  }
+
+  /**
+   * How far the channel is cut in (0..1). Wider and softer than the ice edge so
+   * the banks slope gently: no bank is steep enough to hide the ice behind it.
+   */
+  function channelAt(x: number, z: number): number {
+    const { d, width } = streamDistance(x, z);
+    return 1 - smoothstep(d, width * 0.55, width + 0.004);
+  }
+
+  /** Snowy valley surface (metres above the plinth top): drifts, wind ripples, stream. */
+  function valleyHeight(x: number, z: number): number {
+    const drifts =
+      ((fbm2(x * 22 + 3, z * 22, 3, seed + 20) - 0.5) * 1.5 + (fbm2(x * 70, z * 70, 2, seed + 22) - 0.5) * 0.5) * DRIFT_HEIGHT;
+    // Wind ripples (sastrugi), stretched across the prevailing wind.
+    const ripples = (fbm2(x * 80 + z * 30, z * 220 - x * 50, 2, seed + 21) - 0.5) * 0.0007;
+    const snow = VALLEY_BASE + drifts + ripples;
+    // The channel flattens the drifts and dips to the ice.
+    return THREE.MathUtils.lerp(snow, VALLEY_BASE - ICE_DEPTH, channelAt(x, z));
+  }
 
   function distanceFromBoard(x: number, z: number): number {
     if (isOnBoard(worldToAxial(x, z), o.boardRadius)) return 0;
@@ -148,7 +207,7 @@ export function createMountainField(o: MountainFieldOptions): MountainField {
    * For each camera, the sight line through (x, z) that hits the board first is
    * the lowest one passing overhead; the surface must stay under it.
    */
-  function sightCapAt(x: number, z: number): number {
+  function sightCapAt(x: number, z: number, clearance = 0): number {
     let cap = Infinity;
     for (const c of o.cameras) {
       const dx = x - c.x;
@@ -156,8 +215,13 @@ export function createMountainField(o: MountainFieldOptions): MountainField {
       const s = Math.hypot(dx, dz);
       if (s < 1e-9) continue;
       const t = rayEntry(x, z, dx / s, dz / s, outline);
-      if (t === Infinity) continue; // no tile behind this point as seen from this camera
-      cap = Math.min(cap, c.y + (o.tileTopY - c.y) * (s / (s + t)));
+      if (t === Infinity) continue; // no cell behind this point as seen from this camera
+      // Aim at the snow where the line reaches the board (never lower than the given target).
+      const ex = x + (dx / s) * t;
+      const ez = z + (dz / s) * t;
+      const target = Math.max(targetY, PLINTH_TOP_Y + valleyHeight(ex, ez) - 0.0005);
+      // The line ends on the surface, so the clearance shrinks to nothing at the board edge.
+      cap = Math.min(cap, c.y + (target - c.y) * (s / (s + t)) - Math.min(clearance, t * 0.3));
     }
     return cap;
   }
@@ -222,15 +286,19 @@ export function createMountainField(o: MountainFieldOptions): MountainField {
       thermalErosion(grid, (Math.tan(THREE.MathUtils.degToRad(62)) * CELL) / MOUNTAIN_MAX_HEIGHT, 4);
     }
 
-    // Back to metres; fade fans out before the tiles; apply the sight-line cap.
+    // Back to metres; fade fans out before the board; lay the mountains on the snowy
+    // valley; apply the sight-line cap around the board.
     for (let iz = 0; iz < nz; iz++) {
       for (let ix = 0; ix < nx; ix++) {
         const i = iz * nx + ix;
-        let m = Math.max(0, h[i] * MOUNTAIN_MAX_HEIGHT) * smoothstep(dist[i], 0, FAN_FADE);
-        if (m > 0 && PLINTH_TOP_Y + m > o.tileTopY - SIGHT_CLEARANCE - 0.004) {
-          // Sight lines always end at tile-top height, so only taller terrain can reach one.
-          const cap = sightCapAt(x0 + ix * CELL, z0 + iz * CELL) - SIGHT_CLEARANCE - PLINTH_TOP_Y;
-          if (cap < Infinity) m = smoothMin(m, Math.max(0, cap), 0.004);
+        const x = x0 + ix * CELL;
+        const z = z0 + iz * CELL;
+        let m = valleyHeight(x, z) + Math.max(0, h[i] * MOUNTAIN_MAX_HEIGHT) * smoothstep(dist[i], 0, FAN_FADE);
+        if (dist[i] > 0 && PLINTH_TOP_Y + m > targetY - SIGHT_CLEARANCE - 0.004) {
+          // Sight lines always end at the target height, so only taller terrain can reach one.
+          const cap = sightCapAt(x, z, SIGHT_CLEARANCE) - PLINTH_TOP_Y;
+          // Gentle snow can't hide the board; the cap only ever trims what rises above it.
+          if (cap < Infinity) m = Math.max(valleyHeight(x, z), smoothMin(m, cap, 0.004));
         }
         h[i] = Math.max(0, Math.min(m, MOUNTAIN_MAX_HEIGHT));
       }
@@ -265,7 +333,7 @@ export function createMountainField(o: MountainFieldOptions): MountainField {
     return { nx, nz, x0, z0, height: h, deposit, flow, ao, convexity };
   }
 
-  const key = JSON.stringify([o.boardRadius, o.terrainRadius, o.tileTopY, seed, heightFront, heightBack, erosion, o.cameras.map((c) => c.toArray())]);
+  const key = JSON.stringify([o.boardRadius, o.terrainRadius, targetY, seed, heightFront, heightBack, erosion, o.cameras.map((c) => c.toArray())]);
   let grids = cache.get(key);
   if (!grids) cache.set(key, (grids = buildGrids()));
   const g = grids;
@@ -284,7 +352,6 @@ export function createMountainField(o: MountainFieldOptions): MountainField {
   }
 
   function heightAt(x: number, z: number): number {
-    if (isOnBoard(worldToAxial(x, z), o.boardRadius)) return PLINTH_TOP_Y;
     return PLINTH_TOP_Y + bilinear(g.height, x, z);
   }
 
@@ -301,28 +368,30 @@ export function createMountainField(o: MountainFieldOptions): MountainField {
           convexity: bilinear(g.convexity, x, z),
           deposit: bilinear(g.deposit, x, z) * MOUNTAIN_MAX_HEIGHT,
           flow: bilinear(g.flow, x, z),
+          ice: iceAt(x, z),
         },
         out,
       ),
     sightCapAt,
     distanceFromBoard,
+    iceAt,
+    roughnessAt: (x, z) => THREE.MathUtils.lerp(0.82, 0.1, iceAt(x, z)),
   };
 }
 
 // --- Painting ---------------------------------------------------------------
 
 const C = {
-  meadow: new THREE.Color('#58662f'),
-  meadowDry: new THREE.Color('#7c7745'),
-  shrub: new THREE.Color('#34432a'),
-  dirt: new THREE.Color('#6b5e4c'),
-  gravel: new THREE.Color('#74767a'),
+  snow: new THREE.Color('#f3f7fd'),
+  snowWarm: new THREE.Color('#f4f1ec'),
+  snowShade: new THREE.Color('#b9c8e0'),
+  dryGrass: new THREE.Color('#7b6c4c'),
   scree: new THREE.Color('#8a8c90'),
   rock: new THREE.Color('#585b61'),
   rockWarm: new THREE.Color('#6b6560'),
   rockDark: new THREE.Color('#2a2b2f'),
-  snow: new THREE.Color('#f4f8ff'),
-  snowShade: new THREE.Color('#bccbe3'),
+  iceDeep: new THREE.Color('#6f98b8'),
+  iceLight: new THREE.Color('#c4dcec'),
 };
 const tmp = new THREE.Color();
 
@@ -333,14 +402,17 @@ interface PaintInputs {
   deposit: number;
   /** Water that ran through here. */
   flow: number;
+  /** 0..1 on the frozen stream. */
+  ice: number;
 }
 
 /**
- * Painted-model colouring by height above the valley floor (h, metres),
- * steepness (slope = 1 − normal.y: 0 flat, ~0.3 at 45°, ~0.5 at 60°) and the
- * erosion maps: rock on cliffs with faint strata bands, scree where sediment
- * settled, snow on ledges and in gullies above the snow line but blown off
- * sharp ridges, and darkened crevices.
+ * Winter painting by height above the plinth top (h, metres), steepness
+ * (slope = 1 − normal.y: 0 flat, ~0.3 at 45°, ~0.5 at 60°) and the erosion
+ * maps: snow everywhere it can lie, shaded blue in hollows; bare banded rock on
+ * faces too steep to hold it (gullies hold snow longer: couloirs); dry grass
+ * and stones poking out on wind-scoured knolls; scree dusted with snow where
+ * sediment settled; clear blue ice on the frozen stream.
  */
 function paint(x: number, z: number, h: number, slope: number, p: PaintInputs, out: THREE.Color): THREE.Color {
   const n = fbm2(x * 70, z * 70, 3, 77);
@@ -348,31 +420,32 @@ function paint(x: number, z: number, h: number, slope: number, p: PaintInputs, o
   const gully = smoothstep(Math.log1p(p.flow), 1.6, 4);
   const ridge = smoothstep(p.convexity, 0.08, 0.35);
 
-  // Valley floor and foothills: meadow with dry patches and dark shrubs on low slopes.
-  out.copy(C.meadow).lerp(C.meadowDry, smoothstep(n, 0.45, 0.75) * 0.7);
-  out.lerp(C.shrub, smoothstep(fine + slope, 0.75, 0.95) * (1 - smoothstep(h, 0.01, 0.02)));
-  out.lerp(C.dirt, smoothstep(h + (n - 0.5) * 0.004, 0.002, 0.007));
-  // Higher up, bare ground is grey gravel rather than soil.
-  out.lerp(C.gravel, smoothstep(h + (n - 0.5) * 0.006, 0.009, 0.016));
+  // Snow, faintly warmer where the wind has crusted it, blue-shaded in hollows.
+  out.copy(C.snow).lerp(C.snowWarm, smoothstep(n, 0.5, 0.8) * 0.5);
+  out.lerp(C.snowShade, Math.min(1, (1 - p.ao) * 1.5 + fine * 0.12));
 
-  // Rock where it's steep, banded by height like layered sediment.
-  const rockAmount = smoothstep(slope + (fine - 0.5) * 0.12 + ridge * 0.08, 0.24, 0.36);
+  // Wind-scoured knolls on the lower slopes: dry grass and stones show through.
+  const scoured = smoothstep(p.convexity + (fine - 0.5) * 0.15, 0.12, 0.3) * (1 - smoothstep(h, 0.012, 0.022));
+  out.lerp(tmp.copy(C.dryGrass).lerp(C.rockDark, smoothstep(fine, 0.55, 0.8) * 0.6), scoured * 0.8);
+
+  // Snow-dusted scree where sediment came to rest.
+  out.lerp(tmp.copy(C.scree).lerp(C.snow, 0.45), smoothstep(p.deposit, 0.0003, 0.0016) * (1 - smoothstep(slope, 0.35, 0.55)) * 0.7);
+
+  // Bare rock where it's too steep for snow; gullies hold snow on steeper faces.
+  const edge = (fine - 0.5) * 0.08; // crisp but ragged snow edges
+  const rock = smoothstep(slope + edge + ridge * 0.06, 0.27 + gully * 0.16, 0.35 + gully * 0.16);
   const bands = 0.5 + 0.5 * Math.sin(h * 1800 + n * 5);
   tmp.copy(C.rock).lerp(C.rockWarm, bands * 0.45 * smoothstep(n, 0.3, 0.7)).lerp(C.rockDark, smoothstep(fine, 0.55, 0.9) * 0.5);
-  out.lerp(tmp, rockAmount);
+  out.lerp(tmp, rock);
 
-  // Scree fans and talus where sediment came to rest.
-  out.lerp(C.scree, smoothstep(p.deposit, 0.0002, 0.0014) * (1 - smoothstep(slope, 0.35, 0.55)) * smoothstep(h, 0.002, 0.006));
+  // Frozen stream: deep blue in the middle, pale at the edges, with frosty streaks.
+  if (p.ice > 0) {
+    tmp.copy(C.iceLight).lerp(C.iceDeep, smoothstep(p.ice, 0.6, 1) * (0.6 + 0.4 * fine));
+    tmp.lerp(C.iceLight, smoothstep(fbm2(x * 500, z * 120, 2, 79), 0.6, 0.8) * 0.6);
+    out.lerp(tmp, p.ice);
+  }
 
-  // Snow: above a wavy snow line, on surfaces flat enough to hold it; gullies hold it on
-  // steeper faces (couloirs), wind strips it from sharp ridges.
-  const snowLine = 0.015 + (n - 0.5) * 0.01 - gully * 0.004;
-  const edge = (fine - 0.5) * 0.08; // crisp but ragged snow edges
-  const holds = 1 - smoothstep(slope + edge, 0.27 + gully * 0.16, 0.35 + gully * 0.16);
-  const snow = smoothstep(h + edge * 0.05, snowLine, snowLine + 0.004) * holds * (1 - ridge * 0.5);
-  tmp.copy(C.snow).lerp(C.snowShade, Math.min(1, (1 - p.ao) * 1.6 + fine * 0.15));
-  out.lerp(tmp, Math.min(1, snow));
-
-  // Crevices and gullies are darker; streams leave dark streaks below the snow.
-  return out.multiplyScalar(p.ao * (1 - gully * 0.25 * (1 - snow)));
+  // Occlusion: snow keeps its brightness better than rock.
+  const ao = THREE.MathUtils.lerp(p.ao, 1, 0.4 * (1 - rock));
+  return out.multiplyScalar(ao);
 }

@@ -18,6 +18,7 @@ export const TERRAIN_DETAIL_METRES = 0.06;
 
 export type HeightFn = (x: number, z: number) => number;
 export type ColorFn = (x: number, z: number, height: number, slope: number, out: THREE.Color) => THREE.Color;
+export type ScalarFn = (x: number, z: number) => number;
 
 /** Corner i (0..5) of a flat-edged hexagon with corners on ±x, as (x, z). */
 export function plinthCorner(radius: number, i: number): THREE.Vector2 {
@@ -37,6 +38,7 @@ export function buildTerrainGeometry(
   radius: number,
   heightAt: HeightFn,
   colorAt: ColorFn,
+  roughnessAt?: ScalarFn,
   subdivisions = terrainSubdivisionsFor(radius),
 ): THREE.BufferGeometry {
   const n = subdivisions;
@@ -89,6 +91,7 @@ export function buildTerrainGeometry(
   const nrm = geometry.getAttribute('normal');
   const colors = new Float32Array(pos.count * 3);
   const uvs = new Float32Array(pos.count * 2);
+  const roughness = new Float32Array(pos.count).fill(1);
   const c = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
@@ -96,7 +99,9 @@ export function buildTerrainGeometry(
     colorAt(x, z, pos.getY(i), 1 - nrm.getY(i), c);
     colors.set([c.r, c.g, c.b], i * 3);
     uvs.set([x / TERRAIN_DETAIL_METRES, z / TERRAIN_DETAIL_METRES], i * 2);
+    if (roughnessAt) roughness[i] = roughnessAt(x, z);
   }
+  geometry.setAttribute('roughness', new THREE.BufferAttribute(roughness, 1));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   return geometry;

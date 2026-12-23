@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TILE_TOP_Y, tileTop, type Board } from '../board/board';
+import { VALLEY_Y, type Board } from '../board/board';
 import { hexEquals, isLegalMove, isOnBoard, neighbors, worldToAxial, type Hex } from '../hex/hexMath';
 import { FIGURE_HEIGHT, type Figure } from '../piece/figure';
 import { easeInQuad, easeOutCubic, type Tween, type Tweens } from '../anim/tween';
@@ -63,7 +63,7 @@ interface DragState {
 export function createDragController(o: DragOptions): DragController {
   const { canvas, camera, figure, tweens } = o;
   const raycaster = new THREE.Raycaster();
-  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -TILE_TOP_Y);
+  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -VALLEY_Y);
   let drag: DragState | null = null;
   let settle: Tween | undefined;
 
@@ -102,7 +102,7 @@ export function createDragController(o: DragOptions): DragController {
   function updateCarried(state: DragState): void {
     const x = state.ground.x + state.offset.x;
     const z = state.ground.z + state.offset.z - state.floatZ;
-    figure.object.position.set(x, TILE_TOP_Y + state.lift, z);
+    figure.object.position.set(x, state.board.surfaceAt(x, z) + state.lift, z);
     const under = worldToAxial(x, z);
     state.hovered = isOnBoard(under, state.board.radius) ? under : null;
     state.board.setHighlights(state.legal, state.hovered);
@@ -117,7 +117,7 @@ export function createDragController(o: DragOptions): DragController {
 
     // Finish any in-flight settle instantly so we pick up from a resting position.
     settle?.cancel();
-    figure.placeOn(figure.tile);
+    figure.placeOn(figure.tile, board.cellCentre(figure.tile));
 
     e.preventDefault();
     try {
@@ -181,15 +181,15 @@ export function createDragController(o: DragOptions): DragController {
 
     // Glide to the target tile and drop onto it.
     const start = figure.object.position.clone();
-    const end = tileTop(to);
-    const startLift = start.y - TILE_TOP_Y;
+    const end = board.cellCentre(to);
+    const startLift = start.y - board.surfaceAt(start.x, start.z);
     settle = tweens.add(moved ? SETTLE_MS : RETURN_MS, (t) => {
       const k = easeOutCubic(t);
-      figure.object.position.set(
-        THREE.MathUtils.lerp(start.x, end.x, k),
-        end.y + startLift * (1 - easeInQuad(t)),
-        THREE.MathUtils.lerp(start.z, end.z, k),
-      );
+      const x = THREE.MathUtils.lerp(start.x, end.x, k);
+      const z = THREE.MathUtils.lerp(start.z, end.z, k);
+      // Glide over the snow, dropping the lift as it lands.
+      const ground = t < 1 ? board.surfaceAt(x, z) : end.y;
+      figure.object.position.set(x, ground + startLift * (1 - easeInQuad(t)), z);
     });
     if (moved) o.onMove?.(from, to);
   }

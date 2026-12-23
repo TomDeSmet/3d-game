@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { fbm2, rng, valueNoise2 } from '../src/util/noise';
 import { PLINTH_TOP_Y, STRATA_HEIGHT, WOOD_HEIGHT, createPlinth } from '../src/board/plinth';
-import { TILE_TOP_Y, createBoard } from '../src/board/board';
+import { createBoard } from '../src/board/board';
 import { axialToWorld, hexCorners } from '../src/hex/hexMath';
 
 describe('noise', () => {
@@ -34,9 +34,8 @@ describe('noise', () => {
 });
 
 describe('plinth', () => {
-  it('stacks wood and strata to the plinth top, with tiles resting on it', () => {
+  it('stacks wood and strata to the plinth top', () => {
     expect(PLINTH_TOP_Y).toBeCloseTo(WOOD_HEIGHT + STRATA_HEIGHT, 12);
-    expect(TILE_TOP_Y).toBeGreaterThan(PLINTH_TOP_Y);
   });
 
   it('walls face outwards and span from the wood to the terrain surface', () => {
@@ -73,14 +72,13 @@ describe('plinth', () => {
     plinth.dispose();
   });
 
-  it.each([1, 2, 3])('radius %i: every tile corner lies inside the terrain block', (radius) => {
+  it.each([1, 2, 3])('radius %i: every cell corner lies inside the terrain block', (radius) => {
     const board = createBoard(radius);
     const r = board.plinth.terrainRadius;
     const apothem = (r * Math.sqrt(3)) / 2;
     // Plinth hexagon (corners on ±x) edge normals at 30°, 90°, 150°.
     const normals = [30, 90, 150].map((d) => [Math.cos((d * Math.PI) / 180), Math.sin((d * Math.PI) / 180)]);
-    for (const tile of board.tiles.values()) {
-      const h = tile.userData.hex;
+    for (const h of board.cells) {
       for (const p of [axialToWorld(h), ...hexCorners(h)]) {
         for (const [nx, nz] of normals) expect(Math.abs(p.x * nx + p.z * nz)).toBeLessThan(apothem);
       }

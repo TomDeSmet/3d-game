@@ -36,7 +36,7 @@ export function createEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRende
   room.dispose();
   pmrem.dispose();
 
-  const lamp = new THREE.SpotLight('#ffd3a0', 7.5, 0, 0.3, 0.55, 2);
+  const lamp = new THREE.SpotLight('#ffe6cc', 7.5, 0, 0.3, 0.55, 2);
   lamp.position.copy(LAMP_POSITION);
   lamp.target.position.set(0.02, 0, -0.02);
   lamp.castShadow = true;
@@ -48,7 +48,7 @@ export function createEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRende
   lamp.shadow.normalBias = 0.0008;
   scene.add(lamp, lamp.target);
 
-  const fill = new THREE.HemisphereLight('#b9c9ee', '#3a281b', 0.1);
+  const fill = new THREE.HemisphereLight('#b9c9ee', '#3a281b', 0.2);
   scene.add(fill);
 
   const rim = new THREE.DirectionalLight('#9bb4ff', 0.35);

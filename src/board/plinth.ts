@@ -8,7 +8,9 @@ import {
   terrainSubdivisionsFor,
   type ColorFn,
   type HeightFn,
+  type ScalarFn,
 } from '../terrain/terrainMesh';
+import { useVertexRoughness } from '../materials/shaderPatch';
 import { PLINTH_TOP_Y, TERRAIN_MARGIN, WOOD_HEIGHT, WOOD_LIP } from './dimensions';
 
 export { PLINTH_TOP_Y, STRATA_HEIGHT, WOOD_HEIGHT } from './dimensions';
@@ -36,7 +38,7 @@ export interface Plinth {
   readonly terrainRadius: number;
   /** Circumradius of the wooden base, bevel included. */
   readonly woodRadius: number;
-  readonly terrain: THREE.Mesh;
+  readonly terrain: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   dispose(): void;
 }
 
@@ -163,17 +165,20 @@ export interface PlinthOptions {
   innerRadius: number;
   /** Terrain surface height; defaults to a flat valley floor. */
   heightAt?: HeightFn;
-  /** Terrain surface colour; defaults to plain meadow. */
+  /** Terrain surface colour; defaults to plain snow. */
   colorAt?: ColorFn;
+  /** Terrain surface roughness (0 glossy … 1 matte); defaults to matte. */
+  roughnessAt?: ScalarFn;
   title?: string;
 }
 
-const MEADOW = new THREE.Color('#58662f');
+const SNOW = new THREE.Color('#f3f7fd');
 
 export function createPlinth({
   innerRadius,
   heightAt = () => PLINTH_TOP_Y,
-  colorAt = (_x, _z, _h, _s, out) => out.copy(MEADOW),
+  colorAt = (_x, _z, _h, _s, out) => out.copy(SNOW),
+  roughnessAt,
   title = 'Frostpeak Vale',
 }: PlinthOptions): Plinth {
   const group = new THREE.Group();
@@ -216,10 +221,9 @@ export function createPlinth({
   );
   fringe.name = 'plinth-fringe';
 
-  const terrain = new THREE.Mesh(
-    own(buildTerrainGeometry(terrainRadius, heightAt, colorAt)),
-    own(new THREE.MeshStandardMaterial({ vertexColors: true, map: detail, bumpMap: detail, bumpScale: 2, roughness: 0.92 })),
-  );
+  const terrainMaterial = own(new THREE.MeshStandardMaterial({ vertexColors: true, map: detail, bumpMap: detail, bumpScale: 1.5, roughness: 1 }));
+  useVertexRoughness(terrainMaterial);
+  const terrain = new THREE.Mesh(own(buildTerrainGeometry(terrainRadius, heightAt, colorAt, roughnessAt)), terrainMaterial);
   terrain.name = 'terrain';
 
   for (const m of [wood, geologyWall, fringe, terrain]) {
@@ -232,9 +236,12 @@ export function createPlinth({
   const apothem = (woodRadius * Math.sqrt(3)) / 2;
   const plateTexture = nameplateTexture(title);
   if (plateTexture) own(plateTexture);
+  const brass = own(new THREE.MeshStandardMaterial({ color: '#c9a160', metalness: 1, roughness: 0.32 }));
+  const engraved = own(new THREE.MeshStandardMaterial({ color: '#c9a160', map: plateTexture, metalness: 1, roughness: 0.32 }));
   const plate = new THREE.Mesh(
     own(new THREE.BoxGeometry(Math.min(0.08, woodRadius * 0.55), WOOD_HEIGHT * 0.5, 0.0008)),
-    own(new THREE.MeshStandardMaterial({ color: '#c9a160', map: plateTexture, metalness: 1, roughness: 0.32 })),
+    // Box face order: +x, −x, +y, −y, +z (front, engraved), −z.
+    [brass, brass, brass, brass, engraved, brass],
   );
   plate.position.set(0, WOOD_HEIGHT / 2, apothem + 0.0004);
   plate.castShadow = true;

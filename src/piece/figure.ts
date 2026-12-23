@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { Hex } from '../hex/hexMath';
-import { tileTop } from '../board/board';
 
 /** Height of the placeholder pawn in metres (about a 28 mm wargaming miniature plus base). */
 export const FIGURE_HEIGHT = 0.034;
@@ -9,8 +8,8 @@ export interface Figure {
   readonly object: THREE.Group;
   /** The tile the figure currently stands on. */
   readonly tile: Hex;
-  /** Sets the tile and snaps the figure onto it. */
-  placeOn(tile: Hex): void;
+  /** Sets the tile and snaps the figure to `at` (the snow surface at the tile's centre). */
+  placeOn(tile: Hex, at: THREE.Vector3): void;
   /** Sets the tile without moving the figure (the caller animates it there). */
   setTile(tile: Hex): void;
   dispose(): void;
@@ -58,9 +57,9 @@ export function createFigure(): Figure {
     get tile() {
       return tile;
     },
-    placeOn(h: Hex) {
+    placeOn(h: Hex, at: THREE.Vector3) {
       tile = h;
-      object.position.copy(tileTop(h));
+      object.position.copy(at);
     },
     setTile(h: Hex) {
       tile = h;

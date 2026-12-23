@@ -84,12 +84,14 @@ describe('board', () => {
     [1, 7],
     [2, 19],
     [3, 37],
-  ])('radius %i builds %i tile meshes, each sitting inside the base outline', (radius, count) => {
+  ])('radius %i has %i cells, each centred on the snow inside the base outline', (radius, count) => {
     const board = createBoard(radius);
-    expect(board.tiles.size).toBe(count);
+    expect(board.cells).toHaveLength(count);
     const baseRadius = Math.max(...board.boundsPoints.map((p) => Math.hypot(p.x, p.z)));
-    for (const tile of board.tiles.values()) {
-      expect(Math.hypot(tile.position.x, tile.position.z)).toBeLessThan(baseRadius);
+    for (const h of board.cells) {
+      const c = board.cellCentre(h);
+      expect(Math.hypot(c.x, c.z)).toBeLessThan(baseRadius);
+      expect(c.y).toBeCloseTo(board.surfaceAt(c.x, c.z), 12);
     }
     board.dispose();
   });

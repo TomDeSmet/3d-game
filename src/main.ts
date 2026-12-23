@@ -30,7 +30,7 @@ function buildBoard(radius: BoardRadius): void {
   board?.dispose();
   board = createBoard(radius);
   stage.scene.add(board.group);
-  figure.placeOn(startTile(radius));
+  figure.placeOn(startTile(radius), board.cellCentre(startTile(radius)));
 
   stage.frame(board.boundsPoints);
   stage.environment.aimLamp(board.plinth.woodRadius);
@@ -61,10 +61,7 @@ if (import.meta.env.DEV) {
         const world =
           q === undefined || r === undefined
             ? figure.object.position.clone().add(new THREE.Vector3(0, FIGURE_HEIGHT / 2, 0))
-            : (() => {
-                const t = board!.tiles.get(`${q},${r}`)!;
-                return t.position.clone();
-              })();
+            : board!.cellCentre({ q, r });
         const ndc = world.project(stage.camera);
         const rect = canvas.getBoundingClientRect();
         return { x: rect.left + ((ndc.x + 1) / 2) * rect.width, y: rect.top + ((1 - ndc.y) / 2) * rect.height };

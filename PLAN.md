@@ -23,8 +23,8 @@ Rejected: Unity WebGL (10–30 MB builds, weak mobile web), Godot web (large WAS
 | Camera | **Fixed**, 45° elevation, positioned beyond the **middle of the near edge**, looking at the board centre. No orbit/zoom. |
 | Starting tile | Tile on the near edge closest to the camera. Ties (R = 1 and R = 3, even number of edge tiles) → **left one** from the player's view. |
 | Movement | Only to one of the **6 adjacent tiles**, never off the board |
-| Tile types | **Purely visual**, no gameplay effect |
-| Art direction | **Real-life tabletop model** of a fantasy mountain valley. **Everything stays below the camera and never blocks the view of the board.** |
+| Cells | **No tiles or tile types.** The hex grid is just **lines projected onto one continuous winter landscape**; the figure stands on the snow. |
+| Art direction | **Real-life tabletop model** of a fantasy snowy mountain valley. **Everything stays below the camera and never blocks the view of the board.** |
 
 ## 3. Hex math (`src/hex/hexMath.ts`, no Three.js dependency)
 
@@ -51,8 +51,8 @@ The look is that of a hand-built, painted scale model, like a wargaming board or
 
 ### 5.1 The model
 - **Hexagonal plinth**: a dark stained wooden base with a bevelled edge. Above the wood, the **cut sides show layered earth and rock strata**, the classic diorama cross-section.
-- **The board**: modular hex tiles with **thin visible seams**, so the grid reads clearly and looks like real terrain tiles.
-- **Mountain ring**: generated from layered noise, sculpted around the board's hexagonal outline on the plinth. Coloured by height and slope: painted rock on steep faces, model snow (white, slightly sparkly) on peaks, scree and static-grass texture at the bottom.
+- **The valley**: one continuous winter landscape: snow drifts and wind ripples, a frozen stream with glossy ice, snow-capped boulders. The **hex grid is drawn by the terrain shader** as thin lines that follow the snow exactly; legal-move outlines and the hovered cell are drawn the same way, with a faint glow.
+- **Mountain ring**: warped ridged noise with rock terraces, shaped by a droplet-erosion simulation (gullies, scree fans) on a 1 mm grid. Painted from the erosion maps: banded granite on cliffs, snow on ledges and in couloirs, wind-scoured ridges, darkened crevices. Snowy pine groves on the side and back foothills.
 - **Table**: a wooden tabletop under the plinth, softly out of focus at the edges of the frame.
 
 ### 5.2 Visibility rule: nothing blocks the board
@@ -60,22 +60,8 @@ The look is that of a hand-built, painted scale model, like a wargaming board or
 - Mountain heights are **clamped by a visibility limit**. For every mountain point, the maximum height is the height of the line of sight from the camera to the board edge behind that point, minus a margin.
   - The near side automatically becomes low foothills.
   - The sides and far side can rise higher as a backdrop.
-- Verified by an automated test that casts rays from the camera to every tile's corners and checks that nothing blocks them, for all three board sizes.
-
-### 5.3 Tile types (visual only, seeded random layout)
-
-| Tile | Miniature look | Fantasy touch |
-|---|---|---|
-| Snowfield | Model snow powder with a gentle sparkle | Faint blue glints |
-| Frozen lake | Glossy, cracked, semi-transparent resin | Frost crystals at the edges |
-| River | Glossy resin water, sculpted ripples, painted foam; subtle flowing animation | Light mist strands |
-| Marsh | Dark mud, resin pools, miniature reeds | Tiny glowing wisps (like embedded LEDs) |
-| Alpine meadow | Static grass, little flower dots, pebbles | — |
-| Pine forest | A few miniature snow-dusted pines | — |
-| Rocky scree | Loose stones and small boulders | Glowing crystal outcrops |
-
-- Layout comes from a seed, so the same seed gives the same board. The start tile is always a "walkable-looking" type (snow, meadow or scree).
-- Phase 1: each river tile flows on its own. **Later:** a river that runs continuously across several tiles, using generated paths and edge-matched river pieces.
+- Props (pines, boulders) are only placed where they stay under every sight line, and keep the cell centres clear for the figure.
+- Verified by an automated test that casts rays from the camera to the snow surface at every cell's centre and corners (valley terrain counts as a blocker too), for all three board sizes and 11 screen shapes.
 
 ### 5.4 The figure
 A **painted miniature figure on a round base**: a cloaked wanderer holding a lantern with a tiny warm glow, so it stays visible on snow. Taken from a CC0 pack (KayKit or Quaternius), with a placeholder pawn until then.
@@ -85,8 +71,8 @@ A **painted miniature figure on a round base**: a cloaked wanderer holding a lan
 - **Tilt-shift / depth of field**: the board is sharp and the table and nearest foreground blur slightly. This is the strongest "miniature" cue, and it's easy because the camera is fixed.
 - Studio-style environment lighting (indoor HDRI) for reflections on the ice and water.
 - Cinematic tone mapping (AgX/ACES), light bloom for the glowing details, SMAA anti-aliasing.
-- **No world-scale fog and no falling snow.** They would break the tabletop illusion. Mist stays local to the marsh and river tiles.
-- Real-world scale: a tile is about 5 cm across and the camera is about 60–80 cm away, so the depth of field looks physically right.
+- **No world-scale fog and no falling snow.** They would break the tabletop illusion.
+- Real-world scale: a cell is about 5 cm across and the camera is about 60–80 cm away, so the depth of field looks physically right.
 
 ### 5.6 Camera framing
 The camera distance is calculated so the **whole model, plinth included, fits the screen** in both landscape and portrait, always at 45°. On window resize only the distance and aspect ratio are recalculated.
@@ -111,11 +97,13 @@ The camera distance is calculated so the **whole model, plinth included, fits th
 │  ├─ main.ts                 # bootstrap, render loop, resize
 │  ├─ scene.ts                # renderer, camera fit, quality tiers
 │  ├─ hex/hexMath.ts          # pure hex math + rules
-│  ├─ board/board.ts          # tile meshes, seams, highlights, dispose
-│  ├─ board/plinth.ts         # wooden base + strata sides
-│  ├─ terrain/tileTypes.ts    # tile type definitions + seeded layout
-│  ├─ terrain/mountainRing.ts # noise mountains + visibility limit
-│  ├─ materials/              # water, ice, marsh, snow, mountain shaders
+│  ├─ board/board.ts          # plinth + landscape + grid + props
+│  ├─ board/plinth.ts         # wooden base, geology walls, terrain mesh
+│  ├─ board/hexGrid.ts        # hex grid + highlights projected by the terrain shader
+│  ├─ terrain/mountains.ts    # valley, stream, mountains, erosion pipeline, sight-line cap, painting
+│  ├─ terrain/erosion.ts      # droplet + thermal erosion
+│  ├─ terrain/props.ts        # instanced pines and boulders
+│  ├─ materials/              # procedural textures, shader patches
 │  ├─ env/                    # lights, HDRI, table, post-processing
 │  ├─ piece/figure.ts         # miniature + lantern glow
 │  ├─ input/drag.ts           # pointer events, raycast, snapping
@@ -135,14 +123,14 @@ Gameplay first with placeholder art; the visuals are layered on without changing
 4. **Drag & drop**: legal-move highlights, lift, snap or ease back. Desktop and mobile.
 5. **Diorama base**: plinth with strata sides, table, indoor lighting, shadows, tone mapping.
 6. **Mountain ring** with the visibility limit and its test.
-7. **Tile types, part 1**: snow, meadow, scree, forest.
-8. **Tile types, part 2**: ice, river, marsh (glossy resin and animated shaders).
+7. **Winter landscape** with the hex grid projected onto it (replaces the earlier tile-types idea): snowy valley, frozen stream, pines, boulders, eroded mountains.
+8. **Snow and ice finish**: snow sparkle, ice reflections and depth.
 9. **Miniature feel**: tilt-shift depth of field, bloom, glowing details, lantern figure.
-10. **Quality levels** and testing on real devices (iOS Safari, Android Chrome).
-11. *(Later)* Rivers connected across tiles; "new map" (re-seed) button.
+10. **Quality levels**, performance (move erosion to a Web Worker) and testing on real devices (iOS Safari, Android Chrome).
+11. *(Later)* "New map" (re-seed) button.
 
 ## 9. Verification
 
-- Unit tests: hex math, rules, start tile, visibility (nothing blocks the view of any tile).
+- Unit tests: hex math, rules, start tile, visibility (nothing blocks the view of any grid cell).
 - Manual checks: desktop Chrome, Firefox and Safari; a real iPhone and an Android phone. Drag in portrait and landscape.
 - Visual check through screenshots at each art milestone.
