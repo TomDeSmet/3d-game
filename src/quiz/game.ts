@@ -5,6 +5,7 @@ import { FIGURE_HEIGHT, type Figure } from '../piece/figure';
 import type { SnowPuffs } from '../piece/snowPuff';
 import type { SpeechBubble } from '../ui/speechBubble';
 import { createBear } from './bear';
+import { createBlizzard } from './blizzard';
 import { createCandyPot } from './candyPot';
 import { createConfetti } from './confetti';
 import { makePath, makeStep, type Step } from './quiz';
@@ -32,6 +33,7 @@ type Phase =
   | { kind: 'sinking'; back: Hex; t: number }
   | { kind: 'bear' }
   | { kind: 'returning' }
+  | { kind: 'blizzard' }
   | { kind: 'won'; t: number };
 
 export interface QuizGameOptions {
@@ -90,6 +92,7 @@ export function createQuizGame(o: QuizGameOptions): QuizGame {
   });
   document.body.append(hearts);
   let lives = LIVES;
+  const blizzard = createBlizzard(document.body, random);
 
   function showLives(): void {
     heartEls.forEach((el, i) => el.classList.toggle('lost', i >= lives));
@@ -221,6 +224,7 @@ export function createQuizGame(o: QuizGameOptions): QuizGame {
       confetti.update(dt);
       pot.update(dt);
       bear.update(dt);
+      blizzard.update(dt);
       if (phase.kind === 'sinking') {
         phase.t += dt;
         const k = Math.min(1, phase.t / 0.4);
@@ -235,11 +239,25 @@ export function createQuizGame(o: QuizGameOptions): QuizGame {
           phase = { kind: 'asking' };
           showLabels(); // same exercise again
         } else {
-          // Out of hearts: back to the start, on a fresh hidden path.
-          puffs.burst(figure.object.position, 0.8);
-          this.start(board);
-          puffs.burst(figure.object.position, 0.8);
-          bubble.say('Opnieuw!', 1.6);
+          // Out of hearts: a blizzard whites out the screen and, hidden by it,
+          // he's back at the start on a fresh hidden path.
+          const b = board;
+          phase = { kind: 'blizzard' };
+          bubble.hide();
+          blizzard.start(
+            () => {
+              if (board !== b) return; // board rebuilt meanwhile; that already restarted the hunt
+              this.start(b);
+              hideLabels();
+              phase = { kind: 'blizzard' };
+            },
+            () => {
+              if (phase.kind !== 'blizzard') return;
+              phase = { kind: 'asking' };
+              showLabels();
+              bubble.say('Opnieuw!', 1.6);
+            },
+          );
         }
       } else if (phase.kind === 'won') {
         phase.t += dt;

@@ -228,3 +228,14 @@ body::before {
   40% { transform: scale(1.2) rotate(-12deg); }
   100% { transform: scale(0.8); }
 }
+
+/* Full-screen snow storm that hides the reset after the last heart. */
+.blizzard {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  display: none;
+  pointer-events: none;
+  z-index: 8;
+}
