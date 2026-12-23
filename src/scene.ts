@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { fitCamera } from './camera/fit';
+import { CAMERA_FOV, fitCamera } from './camera/fit';
 import { createEnvironment, type Environment } from './env/environment';
 
 export interface Stage {
@@ -24,7 +24,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap was removed in r18x
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 20);
+  const camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 0.01, 20);
   const environment = createEnvironment(scene, renderer);
 
   let framedPoints: readonly THREE.Vector3[] = [new THREE.Vector3()];

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createStage } from './scene';
 import { createBoard, type Board } from './board/board';
 import { createFigure, FIGURE_HEIGHT } from './piece/figure';
-import { LIFT_HEIGHT, createDragController } from './input/drag';
+import { createDragController } from './input/drag';
 import { Tweens } from './anim/tween';
 import { startTile } from './hex/hexMath';
 import { bindSizeSelect, type BoardRadius } from './ui/sizeSelect';
@@ -32,9 +32,7 @@ function buildBoard(radius: BoardRadius): void {
   stage.scene.add(board.group);
   figure.placeOn(startTile(radius));
 
-  // Frame the board plus head-room above it, so the (lifted) figure stays in view on any tile.
-  const headroom = board.boundsPoints.map((p) => new THREE.Vector3(p.x, p.y + FIGURE_HEIGHT + LIFT_HEIGHT, p.z));
-  stage.frame([...board.boundsPoints, ...headroom]);
+  stage.frame(board.boundsPoints);
   stage.environment.aimLamp(board.plinth.woodRadius);
 }
 

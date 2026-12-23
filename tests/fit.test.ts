@@ -15,34 +15,43 @@ describe('fitCamera', () => {
       it(`${name}, radius ${radius}: whole board fits, and the fit is tight`, () => {
         const camera = cameraWithAspect(aspect);
         const board = createBoard(radius);
-        const distance = fitCamera(camera, board.boundsPoints);
+        const { distance, target } = fitCamera(camera, board.boundsPoints);
 
         expect(pointsFit(camera, board.boundsPoints)).toBe(true);
         // 2 mm closer and something would be cut off (or squeezed into the margin).
-        placeCamera(camera, new THREE.Vector3(), distance - 0.002);
+        placeCamera(camera, target, distance - 0.002);
         expect(pointsFit(camera, board.boundsPoints)).toBe(false);
         board.dispose();
       });
     }
   }
 
-  it('keeps the camera at exactly 45° above the near (+z) side, looking at the centre', () => {
-    const camera = cameraWithAspect(1);
+  it.each(Object.entries(ASPECTS))('%s: camera looks down at exactly 45° from the near (+z) side, centred left-right', (_, aspect) => {
+    const camera = cameraWithAspect(aspect);
     const board = createBoard(2);
     fitCamera(camera, board.boundsPoints);
-    const { x, y, z } = camera.position;
-    expect(x).toBeCloseTo(0, 12);
-    expect(z).toBeGreaterThan(0);
-    expect(THREE.MathUtils.radToDeg(Math.atan2(y, z))).toBeCloseTo(CAMERA_ELEVATION_DEG, 9);
+    expect(camera.position.x).toBeCloseTo(0, 12);
+    expect(camera.position.z).toBeGreaterThan(0);
     const forward = camera.getWorldDirection(new THREE.Vector3());
-    expect(forward.dot(camera.position.clone().normalize())).toBeCloseTo(-1, 9);
+    expect(forward.x).toBeCloseTo(0, 12);
+    expect(THREE.MathUtils.radToDeg(Math.asin(-forward.y))).toBeCloseTo(CAMERA_ELEVATION_DEG, 9);
+    expect(forward.z).toBeLessThan(0);
+    board.dispose();
+  });
+
+  it.each(Object.entries(ASPECTS))('%s: the model is vertically centred on screen', (_, aspect) => {
+    const camera = cameraWithAspect(aspect);
+    const board = createBoard(3);
+    fitCamera(camera, board.boundsPoints);
+    const ys = board.boundsPoints.map((p) => p.clone().project(camera).y);
+    expect((Math.min(...ys) + Math.max(...ys)) / 2).toBeCloseTo(0, 2);
     board.dispose();
   });
 
   it('portrait screens need the camera further away than landscape', () => {
     const board = createBoard(3);
-    const landscape = fitCamera(cameraWithAspect(ASPECTS.landscape), board.boundsPoints);
-    const portrait = fitCamera(cameraWithAspect(ASPECTS.portrait), board.boundsPoints);
+    const landscape = fitCamera(cameraWithAspect(ASPECTS.landscape), board.boundsPoints).distance;
+    const portrait = fitCamera(cameraWithAspect(ASPECTS.portrait), board.boundsPoints).distance;
     expect(portrait).toBeGreaterThan(landscape);
     board.dispose();
   });
@@ -51,7 +60,7 @@ describe('fitCamera', () => {
     const camera = cameraWithAspect(1);
     const distances = [1, 2, 3].map((r) => {
       const board = createBoard(r);
-      const d = fitCamera(camera, board.boundsPoints);
+      const d = fitCamera(camera, board.boundsPoints).distance;
       board.dispose();
       return d;
     });

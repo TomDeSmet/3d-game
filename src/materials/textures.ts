@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { fbm2, hash2, valueNoise2 } from '../util/noise';
+import { MOUNTAIN_MAX_HEIGHT, STRATA_HEIGHT } from '../board/dimensions';
 
 /**
  * Procedural "hand-made model" textures, generated once into DataTextures.
@@ -126,43 +127,78 @@ export function walnutTexture(): THREE.DataTexture {
 }
 
 /**
- * Cut-away earth strata for the plinth's side walls. v = 0 is the bottom of
- * the cut, v = 1 its top edge (with a fringe of grass). Tiles along u.
+ * Height of wall covered by one vertical repeat of the geology texture: the
+ * earth strata plus room for the tallest mountain above them.
  */
-export function strataTexture(): THREE.DataTexture {
-  return cached('strata', () => {
+export const GEOLOGY_SPAN_METRES = STRATA_HEIGHT + MOUNTAIN_MAX_HEIGHT;
+
+/**
+ * Cut-away geology for the plinth's side walls, in world heights: v = 0 is the
+ * top of the wood, v = 1 is GEOLOGY_SPAN_METRES above it. Horizontal strata up
+ * to the valley floor, mountain rock above. Tiles along u.
+ */
+export function geologyTexture(): THREE.DataTexture {
+  return cached('geology', () => {
     const width = 1024;
-    const height = 256;
-    // Top of each layer (in v), bottom-up, with its colour.
+    const height = 512;
+    const m = (metres: number) => metres / GEOLOGY_SPAN_METRES; // metres above the wood → v
+    // Top of each layer (in v), bottom-up.
     const layers: { top: number; color: RGB; pebbles?: number }[] = [
-      { top: 0.2, color: hex('#46413d') }, // bedrock
-      { top: 0.44, color: hex('#7a736a'), pebbles: 0.55 }, // grey stone & gravel
-      { top: 0.6, color: hex('#9b6c3f') }, // ochre clay
-      { top: 0.84, color: hex('#6a4a30'), pebbles: 0.25 }, // brown soil
-      { top: 0.94, color: hex('#3a291c') }, // dark humus
-      { top: 1.01, color: hex('#5f6d38') }, // grass fringe
+      { top: m(0.0045), color: hex('#46413d') }, // bedrock
+      { top: m(0.0115), color: hex('#7a736a'), pebbles: 0.55 }, // grey stone & gravel
+      { top: m(0.0165), color: hex('#9b6c3f') }, // ochre clay
+      { top: m(0.0265), color: hex('#6a4a30'), pebbles: 0.25 }, // brown soil
+      { top: m(STRATA_HEIGHT), color: hex('#3a291c') }, // dark humus under the valley floor
+      { top: 1.01, color: hex('#6b6762') }, // mountain rock
     ];
     const pebbleLight = hex('#b3aca1');
+    const rockDark = hex('#4b4845');
     const periodU = 16;
     return makeTexture(width, height, (x, y) => {
       const u = x / width;
       const v = y / height; // DataTexture row 0 is v = 0, the bottom of the wall
       let index = 0;
       for (; index < layers.length - 1; index++) {
-        const wobble = (fbm2(u * periodU, index * 7.3, 3, 31, periodU, 0) - 0.5) * 0.07;
-        const jag = index === layers.length - 2 ? (valueNoise2(u * 400, 0, 32, 400, 0) - 0.5) * 0.05 : 0;
-        if (v < layers[index].top + wobble + jag) break;
+        const wobble = (fbm2(u * periodU, index * 7.3, 3, 31, periodU, 0) - 0.5) * 0.025;
+        if (v < layers[index].top + wobble) break;
       }
       const layer = layers[index];
-      const grain = fbm2(u * 64, v * 16, 3, 33 + index, 64, 0);
+      const grain = fbm2(u * 64, v * 32, 3, 33 + index, 64, 0);
       let c = scale(layer.color, 0.8 + 0.4 * grain);
-      // Horizontal streaks in the rock layers.
-      if (index <= 1) c = scale(c, 0.9 + 0.15 * valueNoise2(u * 8, v * 60, 34, 8, 0));
+      if (index === layers.length - 1) {
+        // Mountain rock: tilted sedimentary bands and dark cracks.
+        const bands = valueNoise2(u * 6, (v + u * 0.15) * 70, 36, 6, 0);
+        const cracks = 1 - Math.abs(fbm2(u * 48, v * 24, 3, 37, 48, 0) * 2 - 1);
+        c = mix(c, rockDark, 0.35 * bands + 0.5 * THREE.MathUtils.smoothstep(cracks, 0.92, 1));
+      } else if (index <= 1) {
+        c = scale(c, 0.9 + 0.15 * valueNoise2(u * 8, v * 120, 34, 8, 0));
+      }
       if (layer.pebbles) {
-        const p = pebble(x, y, 14, layer.pebbles, 35 + index, width / 14);
+        const p = pebble(x, y, 16, layer.pebbles, 35 + index, width / 16); // cell must divide width to wrap
         if (p !== null) c = scale(mix(pebbleLight, layer.color, 0.55), p);
       }
       return c;
+    });
+  });
+}
+
+/**
+ * Neutral grey detail (0.7–1.0) multiplied over vertex-coloured terrain: grit,
+ * small stones and flock, so painted colours read as textured model surfaces.
+ */
+export function terrainDetailTexture(): THREE.DataTexture {
+  return cached('terrain-detail', () => {
+    const size = 512;
+    return makeTexture(size, size, (x, y) => {
+      const u = x / size;
+      const v = y / size;
+      const coarse = fbm2(u * 8, v * 8, 4, 51, 8, 8);
+      const grit = valueNoise2(u * 256, v * 256, 52, 256, 256);
+      let k = 0.72 + 0.18 * coarse + 0.1 * grit;
+      const p = pebble(x, y, 8, 0.3, 53, size / 8);
+      if (p !== null) k *= 0.85 + 0.2 * (p - 0.75);
+      const g = 255 * Math.min(1, k);
+      return [g, g, g];
     });
   });
 }

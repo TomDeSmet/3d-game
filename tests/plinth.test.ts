@@ -39,9 +39,12 @@ describe('plinth', () => {
     expect(TILE_TOP_Y).toBeGreaterThan(PLINTH_TOP_Y);
   });
 
-  it('strata walls face outwards and span from the wood to the top', () => {
-    const plinth = createPlinth(0.2);
-    const walls = plinth.group.getObjectByName('plinth-strata') as THREE.Mesh;
+  it('walls face outwards and span from the wood to the terrain surface', () => {
+    const plinth = createPlinth({ innerRadius: 0.2 });
+    const walls = plinth.group.getObjectByName('plinth-geology') as THREE.Mesh;
+    const fringe = plinth.group.getObjectByName('plinth-fringe') as THREE.Mesh;
+    fringe.geometry.computeBoundingBox();
+    expect(fringe.geometry.boundingBox!.max.y).toBeCloseTo(PLINTH_TOP_Y, 6);
     const pos = walls.geometry.getAttribute('position');
     const normal = walls.geometry.getAttribute('normal');
     let minY = Infinity;
@@ -52,7 +55,7 @@ describe('plinth', () => {
       maxY = Math.max(maxY, pos.getY(i));
     }
     expect(minY).toBeCloseTo(WOOD_HEIGHT, 6); // float32 positions
-    expect(maxY).toBeCloseTo(PLINTH_TOP_Y, 6);
+    expect(maxY).toBeCloseTo(fringe.geometry.boundingBox!.min.y, 6); // geology meets the fringe
 
     // Triangle winding agrees with the normals (front faces point outwards).
     const index = walls.geometry.getIndex()!;

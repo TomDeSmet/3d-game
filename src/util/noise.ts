@@ -61,3 +61,58 @@ export function rng(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+const GRADIENTS: readonly (readonly [number, number])[] = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [Math.SQRT1_2, Math.SQRT1_2],
+  [-Math.SQRT1_2, Math.SQRT1_2],
+  [Math.SQRT1_2, -Math.SQRT1_2],
+  [-Math.SQRT1_2, -Math.SQRT1_2],
+];
+const fade = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
+
+/** 2D gradient (Perlin) noise, roughly in [-1, 1]. Smoother than value noise, so better for terrain. */
+export function perlin2(x: number, y: number, seed = 0): number {
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const fx = x - x0;
+  const fy = y - y0;
+  const dot = (ix: number, iy: number, dx: number, dy: number) => {
+    const g = GRADIENTS[Math.floor(hash2(ix, iy, seed) * 8)];
+    return g[0] * dx + g[1] * dy;
+  };
+  const u = fade(fx);
+  const v = fade(fy);
+  const n00 = dot(x0, y0, fx, fy);
+  const n10 = dot(x0 + 1, y0, fx - 1, fy);
+  const n01 = dot(x0, y0 + 1, fx, fy - 1);
+  const n11 = dot(x0 + 1, y0 + 1, fx - 1, fy - 1);
+  const nx0 = n00 + u * (n10 - n00);
+  const nx1 = n01 + u * (n11 - n01);
+  return (nx0 + v * (nx1 - nx0)) * Math.SQRT2;
+}
+
+/**
+ * Ridged multifractal noise in [0, 1]: sharp crests where the noise crosses zero,
+ * with each octave weighted by the previous one so detail gathers on the ridges.
+ */
+export function ridged2(x: number, y: number, octaves = 5, seed = 0): number {
+  let sum = 0;
+  let amp = 0.5;
+  let freq = 1;
+  let weight = 1;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    let n = 1 - Math.abs(perlin2(x * freq, y * freq, seed + i * 31));
+    n = n * n * weight;
+    weight = Math.min(1, Math.max(0, n * 1.8));
+    sum += n * amp;
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2.03;
+  }
+  return Math.min(1, sum / norm);
+}

@@ -1,8 +1,16 @@
 import * as THREE from 'three';
 import { HEX_SIZE, axialToWorld, generateBoard, hexCorners, hexKey, type Hex } from '../hex/hexMath';
-import { PLINTH_TOP_Y, createPlinth, type Plinth } from './plinth';
+import { createPlinth, woodRadiusFor, plinthCorner, type Plinth } from './plinth';
+import { MOUNTAIN_MAX_HEIGHT, PLINTH_TOP_Y } from './dimensions';
+import { cameraPositionsFor } from '../camera/fit';
+import { createMountainField, type MountainField } from '../terrain/mountains';
 
 const TILE_HEIGHT = 0.008;
+/**
+ * Space framed above the valley floor: the tallest mountain, which also covers
+ * a lifted figure (tile + figure + lift ≈ 5.6 cm).
+ */
+const FRAME_HEADROOM = MOUNTAIN_MAX_HEIGHT + 0.004;
 /** Tiles are drawn slightly smaller than their cell so thin seams show between them. */
 const TILE_SCALE = 0.95;
 
@@ -16,7 +24,11 @@ export interface Board {
   readonly group: THREE.Group;
   readonly tiles: ReadonlyMap<string, THREE.Mesh>;
   readonly plinth: Plinth;
-  /** Points enclosing the whole board, used to frame the camera. */
+  readonly mountains: MountainField;
+  /**
+   * Points enclosing the whole model plus head-room for mountains and a lifted
+   * figure, used to frame the camera. Independent of the actual terrain.
+   */
   readonly boundsPoints: readonly THREE.Vector3[];
   /**
    * Outlines the `legal` tiles; if `hovered` is one of them it is filled in.
@@ -111,15 +123,24 @@ export function createBoard(radius: number): Board {
     overlays.set(hexKey(h), { ring, fill });
   }
 
-  const plinth = createPlinth(enclosingHexRadius(board.flatMap((h) => hexCorners(h))));
+  const innerRadius = enclosingHexRadius(board.flatMap((h) => hexCorners(h)));
+  const woodRadius = woodRadiusFor(innerRadius);
+  const boundsPoints: THREE.Vector3[] = [];
+  for (let i = 0; i < 6; i++) {
+    const c = plinthCorner(woodRadius, i);
+    boundsPoints.push(new THREE.Vector3(c.x, 0, c.y), new THREE.Vector3(c.x, PLINTH_TOP_Y + FRAME_HEADROOM, c.y));
+  }
+  // Mountains are capped against every camera position the game can use.
+  const mountains = createMountainField({ boardRadius: radius, tileTopY: TILE_TOP_Y, cameras: cameraPositionsFor(boundsPoints) });
+  const plinth = createPlinth({ innerRadius, heightAt: mountains.heightAt });
   group.add(plinth.group);
-  const boundsPoints = plinth.boundsPoints;
 
   return {
     radius,
     group,
     tiles,
     plinth,
+    mountains,
     boundsPoints,
     setHighlights(legal, hovered) {
       for (const { ring, fill } of overlays.values()) ring.visible = fill.visible = false;
