@@ -5,8 +5,14 @@ import { Pendulum } from './pendulum';
 
 export { FIGURE_HEIGHT, GRAB_POINT };
 
-/** Chance that a drop ends with the adventurer tripping onto his belly. */
-export const FACEPLANT_CHANCE = 0.3;
+/**
+ * Hand speed (m/s) at release below which the adventurer always lands on his
+ * feet, and above which he always trips onto his belly. In between, the chance
+ * ramps up smoothly.
+ */
+export const FACEPLANT_SPEED = { safe: 0.25, certain: 0.7 } as const;
+/** How fast (1/s) the remembered hand speed fades once the hand slows down. */
+const SHAKE_DECAY = 4;
 
 export type FigureEvent =
   /** Snatched up by the hand. */
@@ -49,7 +55,7 @@ export interface Figure {
    * it is tossed back in a hop instead of dropping straight down.
    */
   drop(at: THREE.Vector3, arc?: boolean): void;
-  /** Forces (true) or forbids (false) the belly flop on the next landing; null = random. */
+  /** Forces (true) or forbids (false) the belly flop on the next landing; null = decided by how hard he was moved. */
   forceFaceplant: boolean | null;
   /** Advances the animation; dt in seconds. */
   update(dt: number): void;
@@ -526,6 +532,9 @@ export function createFigure(o: FigureOptions = {}): Figure {
   const pendulum = new Pendulum(GRAB_POINT.length());
   const anchor = new THREE.Vector3();
   let agitation = 1;
+  const lastAnchor = new THREE.Vector3();
+  /** Recent peak hand speed, decaying; decides whether a drop trips him. */
+  let shake = 0;
 
   // Falling.
   const dropFrom = new THREE.Vector3();
@@ -558,7 +567,9 @@ export function createFigure(o: FigureOptions = {}): Figure {
 
   function land(): void {
     emit('land');
-    const plant = figure.forceFaceplant ?? random() < FACEPLANT_CHANCE;
+    const { safe, certain } = FACEPLANT_SPEED;
+    const chance = smooth((shake - safe) / (certain - safe));
+    const plant = figure.forceFaceplant ?? (chance > 0 && random() < chance);
     figure.forceFaceplant = null;
     if (plant) {
       setMode('faceplant');
@@ -696,6 +707,8 @@ export function createFigure(o: FigureOptions = {}): Figure {
       figure.grabPoint(anchor);
       pendulum.reset(anchor, object.position);
       agitation = 1;
+      shake = 0;
+      lastAnchor.copy(anchor);
       fidget = null;
       setMode('carried');
       emit('pickup');
@@ -717,7 +730,11 @@ export function createFigure(o: FigureOptions = {}): Figure {
       clock += dt;
       modeTime += dt;
 
-      if (mode === 'carried') pendulum.step(anchor, dt);
+      if (mode === 'carried') {
+        if (dt > 0) shake = max(shake * Math.exp(-dt * SHAKE_DECAY), anchor.distanceTo(lastAnchor) / dt);
+        lastAnchor.copy(anchor);
+        pendulum.step(anchor, dt);
+      }
       if (mode === 'falling' && modeTime >= dropDuration) land();
       if (mode === 'landing' && modeTime >= LANDING_S) goIdle(true);
       if (mode === 'faceplant') {

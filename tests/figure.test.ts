@@ -75,9 +75,14 @@ describe('Figure', () => {
     expect(events).toEqual(['pickup', 'land']);
   });
 
-  it('sometimes trips onto its belly, swears, then gets back up', () => {
-    const { figure, events } = setup(() => 0.1); // below FACEPLANT_CHANCE
+  it('trips onto its belly when flung hard, swears, then gets back up', () => {
+    const { figure, events } = setup(() => 0.99);
     figure.pickUp();
+    const hand = figure.grabPoint(new THREE.Vector3());
+    run(0.2, (dt) => {
+      figure.carry(hand.add(new THREE.Vector3(1.5 * dt, 0, 0)));
+      figure.update(dt);
+    });
     figure.drop(ground);
     const modes = new Set<string>();
     run(0.6 + FACEPLANT.end, (dt) => {
@@ -88,6 +93,19 @@ describe('Figure', () => {
     expect(events).toEqual(['pickup', 'land', 'impact', 'swear', 'grumble']);
     expect(figure.mode).toBe('idle');
     expect(figure.object.position.distanceTo(ground)).toBeLessThan(1e-9);
+  });
+
+  it('lands on its feet when moved gently', () => {
+    const { figure, events } = setup(() => 0);
+    figure.pickUp();
+    const hand = figure.grabPoint(new THREE.Vector3());
+    run(0.5, (dt) => {
+      figure.carry(hand.add(new THREE.Vector3(0.1 * dt, 0, 0)));
+      figure.update(dt);
+    });
+    figure.drop(ground);
+    run(1.5, (dt) => figure.update(dt));
+    expect(events).toEqual(['pickup', 'land']);
   });
 
   it('can be forced to trip (or not) regardless of chance', () => {
