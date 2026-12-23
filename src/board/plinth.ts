@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { GEOLOGY_SPAN_METRES, geologyTexture, terrainDetailTexture, walnutTexture } from '../materials/textures';
 import {
   TERRAIN_DETAIL_METRES,
-  TERRAIN_SUBDIVISIONS,
   buildTerrainGeometry,
   plinthCorner,
   slopeAt,
-  surfaceColor,
+  terrainSubdivisionsFor,
+  type ColorFn,
   type HeightFn,
 } from '../terrain/terrainMesh';
 import { PLINTH_TOP_Y, TERRAIN_MARGIN, WOOD_HEIGHT, WOOD_LIP } from './dimensions';
@@ -72,8 +72,12 @@ function scaleUVs(geometry: THREE.BufferGeometry, k: number): THREE.BufferGeomet
  * same points as the terrain's outer edge so the wall top meets it exactly.
  * Returns the geology wall and the thin painted fringe along its top.
  */
-function wallGeometries(radius: number, heightAt: HeightFn): { geology: THREE.BufferGeometry; fringe: THREE.BufferGeometry } {
-  const n = TERRAIN_SUBDIVISIONS;
+function wallGeometries(
+  radius: number,
+  heightAt: HeightFn,
+  colorAt: ColorFn,
+): { geology: THREE.BufferGeometry; fringe: THREE.BufferGeometry } {
+  const n = terrainSubdivisionsFor(radius);
   const repeats = Math.max(1, Math.round((6 * radius) / WALL_REPEAT_METRES)); // edge length = circumradius
   const geo = { positions: [] as number[], normals: [] as number[], uvs: [] as number[], indices: [] as number[] };
   const fr = { positions: [] as number[], normals: [] as number[], uvs: [] as number[], colors: [] as number[], indices: [] as number[] };
@@ -98,7 +102,7 @@ function wallGeometries(radius: number, heightAt: HeightFn): { geology: THREE.Bu
       geo.normals.push(out.x, 0, out.y, out.x, 0, out.y);
       geo.uvs.push(u, 0, u, (fringeBottom - WOOD_HEIGHT) / GEOLOGY_SPAN_METRES);
 
-      surfaceColor(x, z, top, slopeAt(heightAt, x, z), color);
+      colorAt(x, z, top, slopeAt(heightAt, x, z), color);
       dark.copy(color).multiplyScalar(0.55);
       fr.positions.push(x, fringeBottom, z, x, top, z);
       fr.normals.push(out.x, 0, out.y, out.x, 0, out.y);
@@ -159,10 +163,19 @@ export interface PlinthOptions {
   innerRadius: number;
   /** Terrain surface height; defaults to a flat valley floor. */
   heightAt?: HeightFn;
+  /** Terrain surface colour; defaults to plain meadow. */
+  colorAt?: ColorFn;
   title?: string;
 }
 
-export function createPlinth({ innerRadius, heightAt = () => PLINTH_TOP_Y, title = 'Frostpeak Vale' }: PlinthOptions): Plinth {
+const MEADOW = new THREE.Color('#58662f');
+
+export function createPlinth({
+  innerRadius,
+  heightAt = () => PLINTH_TOP_Y,
+  colorAt = (_x, _z, _h, _s, out) => out.copy(MEADOW),
+  title = 'Frostpeak Vale',
+}: PlinthOptions): Plinth {
   const group = new THREE.Group();
   group.name = 'plinth';
   const disposables: { dispose(): void }[] = [];
@@ -191,7 +204,7 @@ export function createPlinth({ innerRadius, heightAt = () => PLINTH_TOP_Y, title
   wood.name = 'plinth-wood';
 
   const detail = terrainDetailTexture();
-  const walls = wallGeometries(terrainRadius, heightAt);
+  const walls = wallGeometries(terrainRadius, heightAt, colorAt);
   const geologyWall = new THREE.Mesh(
     own(walls.geology),
     own(new THREE.MeshStandardMaterial({ map: geologyTexture(), bumpMap: geologyTexture(), bumpScale: 1.5, roughness: 0.95 })),
@@ -204,7 +217,7 @@ export function createPlinth({ innerRadius, heightAt = () => PLINTH_TOP_Y, title
   fringe.name = 'plinth-fringe';
 
   const terrain = new THREE.Mesh(
-    own(buildTerrainGeometry(terrainRadius, heightAt)),
+    own(buildTerrainGeometry(terrainRadius, heightAt, colorAt)),
     own(new THREE.MeshStandardMaterial({ vertexColors: true, map: detail, bumpMap: detail, bumpScale: 2, roughness: 0.92 })),
   );
   terrain.name = 'terrain';

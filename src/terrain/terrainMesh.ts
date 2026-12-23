@@ -1,47 +1,28 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PLINTH_TOP_Y } from '../board/dimensions';
-import { fbm2 } from '../util/noise';
+
+/** Target spacing between terrain vertices, in metres. */
+const VERTEX_SPACING = 0.0012;
 
 /**
  * Triangle subdivisions per side of each of the plinth's six triangular sectors.
- * The strata walls sample each edge with the same count, so wall tops and
- * terrain edges share exactly the same points.
+ * The walls sample each edge with the same count, so wall tops and terrain
+ * edges share exactly the same points.
  */
-export const TERRAIN_SUBDIVISIONS = 96;
+export function terrainSubdivisionsFor(radius: number): number {
+  return Math.min(220, Math.max(64, Math.round(radius / VERTEX_SPACING)));
+}
+
 /** World size of one repeat of the terrain detail texture. */
 export const TERRAIN_DETAIL_METRES = 0.06;
 
 export type HeightFn = (x: number, z: number) => number;
+export type ColorFn = (x: number, z: number, height: number, slope: number, out: THREE.Color) => THREE.Color;
 
 /** Corner i (0..5) of a flat-edged hexagon with corners on ±x, as (x, z). */
 export function plinthCorner(radius: number, i: number): THREE.Vector2 {
   const a = (Math.PI / 3) * i;
   return new THREE.Vector2(radius * Math.cos(a), radius * Math.sin(a));
-}
-
-const MEADOW = new THREE.Color('#5f6d34');
-const DIRT = new THREE.Color('#7a6d5a');
-const ROCK = new THREE.Color('#615c57');
-const ROCK_DARK = new THREE.Color('#3b3836');
-const SNOW = new THREE.Color('#eef3f8');
-const tmp = new THREE.Color();
-
-/**
- * Painted-model colouring by height above the valley floor and steepness
- * (slope = 1 − normal.y: 0 flat, ~0.3 at 45°, ~0.5 at 60°).
- */
-export function surfaceColor(x: number, z: number, height: number, slope: number, out: THREE.Color): THREE.Color {
-  const h = height - PLINTH_TOP_Y;
-  const n = fbm2(x * 70, z * 70, 3, 77);
-  out.copy(MEADOW);
-  out.lerp(DIRT, THREE.MathUtils.smoothstep(h + (n - 0.5) * 0.006, 0.003, 0.012));
-  const rock = THREE.MathUtils.smoothstep(slope + (n - 0.5) * 0.25, 0.28, 0.5);
-  out.lerp(tmp.copy(ROCK).lerp(ROCK_DARK, n), rock);
-  // Snow settles above the snow line, but slides off steep faces, leaving them bare rock.
-  const snowLine = 0.022 + (n - 0.5) * 0.012;
-  const snow = THREE.MathUtils.smoothstep(h, snowLine, snowLine + 0.008) * (1 - THREE.MathUtils.smoothstep(slope, 0.3, 0.52));
-  return out.lerp(SNOW, snow);
 }
 
 /** Slope (1 − normal.y) of a height field by central differences. */
@@ -52,7 +33,12 @@ export function slopeAt(heightAt: HeightFn, x: number, z: number, eps = 0.0008):
 }
 
 /** Hexagonal terrain surface over the whole plinth top, with vertex colours. */
-export function buildTerrainGeometry(radius: number, heightAt: HeightFn, subdivisions = TERRAIN_SUBDIVISIONS): THREE.BufferGeometry {
+export function buildTerrainGeometry(
+  radius: number,
+  heightAt: HeightFn,
+  colorAt: ColorFn,
+  subdivisions = terrainSubdivisionsFor(radius),
+): THREE.BufferGeometry {
   const n = subdivisions;
   const positions: number[] = [];
   const indices: number[] = [];
@@ -107,7 +93,7 @@ export function buildTerrainGeometry(radius: number, heightAt: HeightFn, subdivi
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
-    surfaceColor(x, z, pos.getY(i), 1 - nrm.getY(i), c);
+    colorAt(x, z, pos.getY(i), 1 - nrm.getY(i), c);
     colors.set([c.r, c.g, c.b], i * 3);
     uvs.set([x / TERRAIN_DETAIL_METRES, z / TERRAIN_DETAIL_METRES], i * 2);
   }

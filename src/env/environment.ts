@@ -10,7 +10,7 @@ import { TABLE_TEXTURE_METRES, tableWoodTexture } from '../materials/textures';
  */
 
 const TABLE_SIZE = 6;
-const LAMP_POSITION = new THREE.Vector3(-0.6, 1.05, 0.8);
+const LAMP_POSITION = new THREE.Vector3(-0.85, 1.0, 0.5);
 
 /** Radius of the lamp's light pool relative to the model's radius. */
 const POOL_SCALE = 1.12;

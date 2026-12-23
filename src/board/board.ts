@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { HEX_SIZE, axialToWorld, generateBoard, hexCorners, hexKey, type Hex } from '../hex/hexMath';
-import { createPlinth, woodRadiusFor, plinthCorner, type Plinth } from './plinth';
+import { createPlinth, terrainRadiusFor, woodRadiusFor, plinthCorner, type Plinth } from './plinth';
 import { MOUNTAIN_MAX_HEIGHT, PLINTH_TOP_Y } from './dimensions';
 import { cameraPositionsFor } from '../camera/fit';
 import { createMountainField, type MountainField } from '../terrain/mountains';
@@ -131,8 +131,13 @@ export function createBoard(radius: number): Board {
     boundsPoints.push(new THREE.Vector3(c.x, 0, c.y), new THREE.Vector3(c.x, PLINTH_TOP_Y + FRAME_HEADROOM, c.y));
   }
   // Mountains are capped against every camera position the game can use.
-  const mountains = createMountainField({ boardRadius: radius, tileTopY: TILE_TOP_Y, cameras: cameraPositionsFor(boundsPoints) });
-  const plinth = createPlinth({ innerRadius, heightAt: mountains.heightAt });
+  const mountains = createMountainField({
+    boardRadius: radius,
+    terrainRadius: terrainRadiusFor(innerRadius),
+    tileTopY: TILE_TOP_Y,
+    cameras: cameraPositionsFor(boundsPoints),
+  });
+  const plinth = createPlinth({ innerRadius, heightAt: mountains.heightAt, colorAt: mountains.colorAt });
   group.add(plinth.group);
 
   return {

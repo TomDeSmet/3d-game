@@ -114,9 +114,11 @@ describe('visibility: nothing blocks the view of any tile', () => {
   it.each([1, 3])('radius %i, worst case: maximum-height mountains all round block tiles uncapped, but not once capped', (radius) => {
     const board = createBoard(radius);
     const worst = { front: MOUNTAIN_MAX_HEIGHT, back: MOUNTAIN_MAX_HEIGHT };
-    const uncapped = createMountainField({ boardRadius: radius, tileTopY: TILE_TOP_Y, cameras: [], heights: worst });
+    const terrainRadius = board.plinth.terrainRadius;
+    const uncapped = createMountainField({ boardRadius: radius, terrainRadius, tileTopY: TILE_TOP_Y, cameras: [], heights: worst });
     const capped = createMountainField({
       boardRadius: radius,
+      terrainRadius,
       tileTopY: TILE_TOP_Y,
       cameras: cameraPositionsFor(board.boundsPoints),
       heights: worst,

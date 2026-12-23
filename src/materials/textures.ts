@@ -193,10 +193,9 @@ export function terrainDetailTexture(): THREE.DataTexture {
       const u = x / size;
       const v = y / size;
       const coarse = fbm2(u * 8, v * 8, 4, 51, 8, 8);
-      const grit = valueNoise2(u * 256, v * 256, 52, 256, 256);
-      let k = 0.72 + 0.18 * coarse + 0.1 * grit;
-      const p = pebble(x, y, 8, 0.3, 53, size / 8);
-      if (p !== null) k *= 0.85 + 0.2 * (p - 0.75);
+      const grit = valueNoise2(u * 512, v * 512, 52, 512, 512);
+      const speckle = valueNoise2(u * 128, v * 128, 54, 128, 128);
+      const k = 0.8 + 0.1 * coarse + 0.06 * grit + 0.04 * speckle;
       const g = 255 * Math.min(1, k);
       return [g, g, g];
     });
