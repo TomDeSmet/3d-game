@@ -9,7 +9,10 @@ export interface Figure {
   readonly object: THREE.Group;
   /** The tile the figure currently stands on. */
   readonly tile: Hex;
+  /** Sets the tile and snaps the figure onto it. */
   placeOn(tile: Hex): void;
+  /** Sets the tile without moving the figure (the caller animates it there). */
+  setTile(tile: Hex): void;
   dispose(): void;
 }
 
@@ -58,6 +61,9 @@ export function createFigure(): Figure {
     placeOn(h: Hex) {
       tile = h;
       object.position.copy(tileTop(h));
+    },
+    setTile(h: Hex) {
+      tile = h;
     },
     dispose() {
       object.removeFromParent();

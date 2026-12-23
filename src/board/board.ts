@@ -20,6 +20,11 @@ export interface Board {
   readonly tiles: ReadonlyMap<string, THREE.Mesh>;
   /** Points enclosing the whole board, used to frame the camera. */
   readonly boundsPoints: readonly THREE.Vector3[];
+  /**
+   * Outlines the `legal` tiles; if `hovered` is one of them it is filled in.
+   * Pass an empty list to clear all highlights.
+   */
+  setHighlights(legal: readonly Hex[], hovered: Hex | null): void;
   dispose(): void;
 }
 
@@ -61,6 +66,29 @@ export function createBoard(radius: number): Board {
     return m;
   };
 
+  // Highlight overlays: a flat hex ring (legal target) and a filled hex (hovered target).
+  // thetaStart π/2 + rotateX(-π/2) puts a corner on +z, matching the pointy-top tiles.
+  const overlayRadius = HEX_SIZE * TILE_SCALE;
+  const ringGeometry = own(
+    new THREE.RingGeometry(overlayRadius * 0.76, overlayRadius * 0.9, 6, 1, Math.PI / 2).rotateX(-Math.PI / 2),
+  );
+  const fillGeometry = own(new THREE.CircleGeometry(overlayRadius * 0.9, 6, Math.PI / 2).rotateX(-Math.PI / 2));
+  const overlayMaterial = (color: string, opacity: number) =>
+    own(
+      new THREE.MeshBasicMaterial({
+        color,
+        opacity,
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      }),
+    );
+  const ringMaterial = overlayMaterial('#fff4dc', 0.75);
+  const fillMaterial = overlayMaterial('#ffd37a', 0.5);
+  const overlays = new Map<string, { ring: THREE.Mesh; fill: THREE.Mesh }>();
+
   const tiles = new Map<string, THREE.Mesh>();
   const board = generateBoard(radius);
   for (const h of board) {
@@ -73,6 +101,16 @@ export function createBoard(radius: number): Board {
     mesh.userData.hex = h;
     tiles.set(hexKey(h), mesh);
     group.add(mesh);
+
+    const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+    const fill = new THREE.Mesh(fillGeometry, fillMaterial);
+    for (const o of [ring, fill]) {
+      o.position.set(x, TILE_TOP_Y + 0.0002, z);
+      o.visible = false;
+      o.renderOrder = 1;
+      group.add(o);
+    }
+    overlays.set(hexKey(h), { ring, fill });
   }
 
   const allCorners = board.flatMap((h) => hexCorners(h));
@@ -102,6 +140,15 @@ export function createBoard(radius: number): Board {
     group,
     tiles,
     boundsPoints,
+    setHighlights(legal, hovered) {
+      for (const { ring, fill } of overlays.values()) ring.visible = fill.visible = false;
+      for (const h of legal) {
+        const o = overlays.get(hexKey(h));
+        if (!o) continue;
+        o.ring.visible = true;
+        o.fill.visible = hovered !== null && hexKey(hovered) === hexKey(h);
+      }
+    },
     dispose() {
       group.removeFromParent();
       for (const d of disposables) d.dispose();
