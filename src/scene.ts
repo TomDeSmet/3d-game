@@ -1,17 +1,19 @@
 import * as THREE from 'three';
-
-/** World units are metres: the diorama is a real-scale tabletop model. */
-export const CAMERA_ELEVATION_DEG = 45;
+import { fitCamera } from './camera/fit';
 
 export interface Stage {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
-  /** Places the fixed camera at 45° above the near (+z) edge, `distance` metres from the board centre. */
-  setCameraDistance(distance: number): void;
+  /**
+   * Frames the fixed 45° camera so all points are on screen. The points are
+   * kept and the camera is refitted automatically when the viewport resizes.
+   */
+  frame(points: readonly THREE.Vector3[]): void;
   dispose(): void;
 }
 
+/** World units are metres: the diorama is a real-scale tabletop model. */
 export function createStage(canvas: HTMLCanvasElement): Stage {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -43,19 +45,18 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   table.receiveShadow = true;
   scene.add(table);
 
-  function setCameraDistance(distance: number): void {
-    const elevation = THREE.MathUtils.degToRad(CAMERA_ELEVATION_DEG);
-    camera.position.set(0, distance * Math.sin(elevation), distance * Math.cos(elevation));
-    camera.lookAt(0, 0, 0);
+  let framedPoints: readonly THREE.Vector3[] = [new THREE.Vector3()];
+  function frame(points: readonly THREE.Vector3[]): void {
+    framedPoints = points;
+    fitCamera(camera, framedPoints);
   }
-  setCameraDistance(0.6);
 
   function resize(): void {
     const { clientWidth: width, clientHeight: height } = canvas;
     if (width === 0 || height === 0) return;
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    camera.updateProjectionMatrix();
+    fitCamera(camera, framedPoints);
   }
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
@@ -65,7 +66,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     renderer,
     scene,
     camera,
-    setCameraDistance,
+    frame,
     dispose() {
       observer.disconnect();
       renderer.dispose();
