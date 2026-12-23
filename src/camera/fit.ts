@@ -4,7 +4,7 @@ import * as THREE from 'three';
 export const CAMERA_ELEVATION_DEG = 45;
 
 /** Fraction of the viewport kept free around the model (in NDC units, 0..1). */
-export const FRAME_MARGIN = 0.1;
+export const FRAME_MARGIN = 0.01;
 
 /** Vertical field of view of the game camera, in degrees. */
 export const CAMERA_FOV = 35;

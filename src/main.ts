@@ -10,6 +10,17 @@ import { bindSizeSelect, type BoardRadius } from './ui/sizeSelect';
 import { createHand } from './hand/hand';
 import { GRUMBLES, SWEARS, createSpeechBubble } from './ui/speechBubble';
 import { createVoice } from './audio/voice';
+import { createPreloader } from './ui/preloader';
+
+// Preloader: file downloads fill the bar to 80%, shader compilation to 95%,
+// the first rendered frame completes it.
+const preloader = createPreloader();
+preloader.setProgress(0.05); // the bundle itself has arrived
+const assetsLoaded = new Promise<void>((resolve) => {
+  THREE.DefaultLoadingManager.onProgress = (_url, loaded, total) => preloader.setProgress(0.05 + 0.75 * (loaded / total));
+  THREE.DefaultLoadingManager.onLoad = () => resolve();
+  THREE.DefaultLoadingManager.onError = (url) => console.warn(`Failed to load ${url}`);
+});
 
 const canvas = document.querySelector<HTMLCanvasElement>('#scene')!;
 const sizeSelect = document.querySelector<HTMLSelectElement>('#board-size')!;
@@ -87,6 +98,16 @@ function buildBoard(radius: BoardRadius): void {
 
 bindSizeSelect(sizeSelect, buildBoard);
 
+async function preload(): Promise<void> {
+  await assetsLoaded;
+  preloader.setProgress(0.8);
+  await stage.renderer.compileAsync(stage.scene, stage.camera);
+  preloader.setProgress(0.95);
+  stage.render();
+  await preloader.finish();
+}
+void preload();
+
 const headScratch = new THREE.Vector3();
 let last = 0;
 stage.renderer.setAnimationLoop((time) => {
@@ -102,7 +123,7 @@ stage.renderer.setAnimationLoop((time) => {
     const rect = canvas.getBoundingClientRect();
     bubble.moveTo(rect.left + ((ndc.x + 1) / 2) * rect.width, rect.top + ((1 - ndc.y) / 2) * rect.height);
   }
-  stage.renderer.render(stage.scene, stage.camera);
+  stage.render();
 });
 
 if (import.meta.env.DEV) {

@@ -1,6 +1,6 @@
 /** Physical dimensions of the diorama, in metres. Shared by geometry and textures. */
 
-export const WOOD_HEIGHT = 0.018;
+export const WOOD_HEIGHT = 0.009;
 /** Height of the cut-away earth block above the wood, where the valley floor sits. */
 export const STRATA_HEIGHT = 0.032;
 export const PLINTH_TOP_Y = WOOD_HEIGHT + STRATA_HEIGHT;

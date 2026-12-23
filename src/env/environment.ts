@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TABLE_TEXTURE_METRES, tableWoodTexture } from '../materials/textures';
+import { createTableMaterial } from '../materials/tableWood';
 
 /**
  * "Photographing a model on a table" lighting:
@@ -55,23 +55,13 @@ export function createEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRende
   rim.position.set(0.6, 0.5, -0.9);
   scene.add(rim);
 
-  // Varnished oak tabletop.
+  // Varnished wooden tabletop; UVs are in metres for the plank shader.
   const tableGeometry = own(new THREE.PlaneGeometry(TABLE_SIZE, TABLE_SIZE));
   const uv = tableGeometry.getAttribute('uv') as THREE.BufferAttribute;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * TABLE_SIZE) / TABLE_TEXTURE_METRES, (uv.getY(i) * TABLE_SIZE) / TABLE_TEXTURE_METRES);
-  const tableTexture = tableWoodTexture();
-  tableTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  const table = new THREE.Mesh(
-    tableGeometry,
-    own(
-      new THREE.MeshPhysicalMaterial({
-        map: tableTexture,
-        roughness: 0.6,
-        clearcoat: 0.35,
-        clearcoatRoughness: 0.35,
-      }),
-    ),
-  );
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * TABLE_SIZE, uv.getY(i) * TABLE_SIZE);
+  const tableMaterial = own(createTableMaterial(renderer.capabilities.getMaxAnisotropy()));
+  own(tableMaterial.map!);
+  const table = new THREE.Mesh(tableGeometry, tableMaterial);
   table.rotation.x = -Math.PI / 2;
   table.receiveShadow = true;
   table.name = 'table';

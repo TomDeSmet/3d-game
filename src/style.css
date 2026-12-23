@@ -149,3 +149,12 @@ body {
     transform: translateX(1.5px) rotate(1.5deg);
   }
 }
+
+/* Vignette: darkens the screen edges so the eye settles on the board. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 80% 75% at 50% 50%, transparent 40%, rgba(10, 6, 3, 0.55) 70%, rgba(10, 6, 3, 0.92) 100%);
+}
