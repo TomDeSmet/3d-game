@@ -38,3 +38,114 @@ body {
   padding: 4px 8px;
   border-radius: 6px;
 }
+
+.hud button {
+  font-size: 16px;
+  line-height: 1;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  cursor: pointer;
+}
+
+/* The 3D hand replaces the system pointer over the diorama. */
+@media (hover: hover) {
+  #scene {
+    cursor: none;
+  }
+}
+
+/* Comic speech bubble; its tail tip sits at the translate position (above the hat). */
+.speech {
+  position: fixed;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.speech span {
+  position: absolute;
+  bottom: 14px;
+  left: -18px;
+  display: block;
+  width: max-content;
+  max-width: 220px;
+  padding: 7px 12px 8px;
+  border: 2.5px solid #2a1a10;
+  border-radius: 16px;
+  background: #fffaf0;
+  color: #2a1a10;
+  font: 700 16px/1.2 'Comic Sans MS', 'Chalkboard SE', 'Marker Felt', system-ui, sans-serif;
+  box-shadow: 3px 4px 0 rgba(20, 10, 4, 0.35);
+  transform-origin: 18px calc(100% + 14px);
+  transform: scale(0);
+  opacity: 0;
+  transition:
+    opacity 0.18s,
+    transform 0.18s;
+}
+
+.speech span::after,
+.speech span::before {
+  content: '';
+  position: absolute;
+  left: 12px;
+  border-style: solid;
+}
+
+/* Tail: dark outline triangle with the paper-coloured one inside. */
+.speech span::before {
+  bottom: -14px;
+  border-width: 14px 12px 0 0;
+  border-color: #2a1a10 transparent transparent transparent;
+}
+
+.speech span::after {
+  bottom: -9px;
+  left: 14.5px;
+  border-width: 9px 7px 0 0;
+  border-color: #fffaf0 transparent transparent transparent;
+}
+
+.speech span b {
+  color: #c0281a;
+  letter-spacing: 0.04em;
+}
+
+.speech.show span {
+  opacity: 1;
+  transform: scale(1);
+  animation: speech-pop 0.32s cubic-bezier(0.3, 1.8, 0.5, 1) both, speech-shake 0.09s 0.32s 4 alternate;
+}
+
+.speech.mutter span {
+  font-weight: 400;
+  font-style: italic;
+  font-size: 14px;
+  border-style: dashed;
+  border-width: 2px;
+}
+
+.speech.mutter.show span {
+  animation: speech-pop 0.32s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+
+@keyframes speech-pop {
+  from {
+    transform: scale(0.2) rotate(-8deg);
+  }
+  to {
+    transform: scale(1) rotate(0);
+  }
+}
+
+@keyframes speech-shake {
+  from {
+    transform: translateX(-1.5px) rotate(-1.5deg);
+  }
+  to {
+    transform: translateX(1.5px) rotate(1.5deg);
+  }
+}

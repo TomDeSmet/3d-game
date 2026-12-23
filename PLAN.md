@@ -38,11 +38,14 @@ Rejected: Unity WebGL (10–30 MB builds, weak mobile web), Godot web (large WAS
 
 Pointer Events (one code path for mouse, touch, pen):
 
-1. **Pointer down on the figure**: capture the pointer and highlight the legal neighbour tiles, styled like a subtle painted or lit outline.
-2. **Pointer move**: raycast onto the board's flat plane, not onto meshes, which keeps the drag smooth. The figure is *lifted as if picked up by hand*, and its shadow gets softer and wider. The hovered tile gets a strong highlight if it's a legal target.
+The mouse pointer is a **3D human hand** in the scene (`src/hand/hand.ts`): procedural palm, jointed fingers and thumb, held level, with no arm or sleeve. It hovers at dangling height under the pointer, casts a real shadow on the board, and blends between poses: open, ready to pinch over the figure, pinching. The point between thumb and index tips always sits exactly on the pointer target.
+
+1. **Pointer down on the figure**: the hand pinches the **loop on top of the backpack** and the adventurer is snatched up into it. Capture the pointer and highlight the legal neighbour tiles.
+2. **Pointer move**: the pinch point follows the pointer ray at a fixed height above the snow. The adventurer **dangles** from it as a pendulum (Verlet, "miniature time" gravity), pedalling and flailing at first, then sulking with crossed arms until he is swung again. The tile under the hand gets a strong highlight if it's a legal target.
 3. **Pointer up**
-   - On a legal neighbour: the figure is set down there with a short ease and a small settle bounce.
-   - Anywhere else: it eases back to its original tile.
+   - On a legal neighbour (or over his own tile): he is **dropped** and falls onto the tile centre, landing with a squash and a puff of snow.
+   - Anywhere else: he is tossed back home in a hop.
+   - On any landing there is a **30% chance he trips onto his belly**: he kicks and pounds the snow, lifts his head and **swears** (a comic speech bubble with grawlix symbols, plus a synthesized gibberish voice), then gets up and dusts himself off.
 4. Mobile: `touch-action: none` on the canvas, an enlarged invisible hit area around the figure, pixel ratio capped at 2.
 
 ## 5. Art direction: a fantasy diorama on a table
@@ -64,7 +67,9 @@ The look is that of a hand-built, painted scale model, like a wargaming board or
 - Verified by an automated test that casts rays from the camera to the snow surface at every cell's centre and corners (valley terrain counts as a blocker too), for all three board sizes and 11 screen shapes.
 
 ### 5.4 The figure
-A **painted miniature figure on a round base**: a cloaked wanderer holding a lantern with a tiny warm glow, so it stays visible on snow. Taken from a CC0 pack (KayKit or Quaternius), with a placeholder pawn until then.
+A **little winter adventurer** built procedurally from primitives on a joint rig (`src/piece/rig.ts`): wide-brimmed hat with a feather, ginger beard, red quilted coat, scarf, backpack with bedroll and grab loop, mittens, and a lantern with a tiny warm glow (kept hanging upright). No base, because he is alive.
+Animation (`src/piece/figure.ts`) is procedural: poses are sets of joint angles, crossfaded between states (idle, carried, falling, landing, belly flop). While idle he breathes, blinks and fidgets every few seconds: looks around, stretches and yawns, shivers, taps his foot, raises the lantern, stamps his feet, adjusts his hat. After landing he shuffles round to face the player again.
+Sounds are synthesized with Web Audio (no files) and can be muted from the HUD.
 
 ### 5.5 Lighting and camera feel ("photographing a model")
 - Indoor lighting: a **warm key light** like a desk lamp, a cool fill light, soft shadows, contact shadows under the figure and props.
@@ -105,9 +110,11 @@ The camera distance is calculated so the **whole model, plinth included, fits th
 │  ├─ terrain/props.ts        # instanced pines and boulders
 │  ├─ materials/              # procedural textures, shader patches
 │  ├─ env/                    # lights, HDRI, table, post-processing
-│  ├─ piece/figure.ts         # miniature + lantern glow
+│  ├─ piece/                  # adventurer rig, procedural animation, pendulum, snow puffs
+│  ├─ audio/voice.ts          # synthesized voice and thuds
 │  ├─ input/drag.ts           # pointer events, raycast, snapping
-│  └─ ui/sizeSelect.ts        # 1×1 / 2×2 / 3×3 → rebuild
+│  ├─ hand/hand.ts            # 3D hand pointer
+│  └─ ui/                     # size select, speech bubble
 └─ tests/
    ├─ hexMath.test.ts
    └─ visibility.test.ts
