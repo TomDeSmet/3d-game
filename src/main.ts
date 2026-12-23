@@ -5,12 +5,12 @@ import { createFigure, FIGURE_HEIGHT, type FigureEvent } from './piece/figure';
 import { createSnowPuffs } from './piece/snowPuff';
 import { createDragController } from './input/drag';
 import { Tweens } from './anim/tween';
-import { startTile } from './hex/hexMath';
 import { bindSizeSelect, type BoardRadius } from './ui/sizeSelect';
 import { createHand } from './hand/hand';
 import { GRUMBLES, SWEARS, createSpeechBubble } from './ui/speechBubble';
 import { createVoice } from './audio/voice';
 import { createPreloader } from './ui/preloader';
+import { createQuizGame } from './quiz/game';
 
 // Preloader: file downloads fill the bar to 80%, shader compilation to 95%,
 // the first rendered frame completes it.
@@ -45,6 +45,7 @@ function onFigureEvent(e: FigureEvent): void {
     case 'land':
       puffs.burst(figure.object.position, 0.45);
       voice.thud(false);
+      quiz.landed();
       break;
     case 'impact':
       puffs.burst(figure.object.position, 1);
@@ -63,6 +64,7 @@ function onFigureEvent(e: FigureEvent): void {
 
 const figure = createFigure({ onEvent: onFigureEvent });
 stage.scene.add(figure.object);
+const quiz = createQuizGame({ scene: stage.scene, camera: stage.camera, canvas, figure, puffs, bubble });
 
 let board: Board | undefined;
 
@@ -73,6 +75,9 @@ const drag = createDragController({
   board: () => board,
   tweens,
   hand,
+  targets: () => quiz.targets(),
+  canGrab: () => quiz.canGrab(),
+  onMove: (from, to) => quiz.moved(from, to),
 });
 
 // Browsers only allow sound after a user gesture.
@@ -90,7 +95,7 @@ function buildBoard(radius: BoardRadius): void {
   board?.dispose();
   board = createBoard(radius);
   stage.scene.add(board.group);
-  figure.placeOn(startTile(radius), board.cellCentre(startTile(radius)));
+  quiz.start(board);
 
   stage.frame(board.boundsPoints);
   stage.environment.aimLamp(board.plinth.woodRadius);
@@ -117,6 +122,7 @@ stage.renderer.setAnimationLoop((time) => {
   figure.update(dt);
   puffs.update(dt);
   drag.update(dt);
+  quiz.update(dt);
   bubble.update(dt);
   if (bubble.visible) {
     const ndc = figure.headTop(headScratch).project(stage.camera);
@@ -135,6 +141,7 @@ if (import.meta.env.DEV) {
       figure,
       hand,
       bubble,
+      quiz,
       get board() {
         return board;
       },

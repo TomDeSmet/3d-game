@@ -40,6 +40,10 @@ export interface DragOptions {
   tweens: Tweens;
   hand: Hand;
   onMove?(from: Hex, to: Hex): void;
+  /** Tiles the figure may be dropped on (default: all neighbours). */
+  targets?(from: Hex, board: Board): Hex[];
+  /** Whether the figure may be picked up right now (default: always). */
+  canGrab?(): boolean;
 }
 
 export interface DragController {
@@ -130,7 +134,7 @@ export function createDragController(o: DragOptions): DragController {
   function onPointerDown(e: PointerEvent): void {
     if (drag || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
     const board = o.board();
-    if (!board || !hitsFigure(e)) return;
+    if (!board || o.canGrab?.() === false || !hitsFigure(e)) return;
     const touch = e.pointerType !== 'mouse';
     const target = anchorAt(e, board, touch);
     if (!target) return;
@@ -142,7 +146,7 @@ export function createDragController(o: DragOptions): DragController {
       // Capture can fail for synthetic or already-released pointers; dragging still works without it.
     }
 
-    const legal = neighbors(figure.tile, board.radius);
+    const legal = o.targets?.(figure.tile, board) ?? neighbors(figure.tile, board.radius);
     board.setHighlights(legal, null);
     figure.pickUp();
     hand.setPose('pinch');
@@ -191,7 +195,7 @@ export function createDragController(o: DragOptions): DragController {
 
   function endDrag(allowMove: boolean): void {
     if (!drag) return;
-    const { board, hovered, pointerId, liftTween, touch } = drag;
+    const { board, hovered, pointerId, liftTween, touch, legal } = drag;
     drag = null;
     liftTween.cancel();
     if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
@@ -200,7 +204,8 @@ export function createDragController(o: DragOptions): DragController {
     if (touch) hideTouchHandAt = clock + 0.35;
 
     const from = figure.tile;
-    const to = allowMove ? resolveDrop(from, hovered, board.radius) : from;
+    const target = hovered && legal.some((h) => hexEquals(h, hovered)) ? hovered : null;
+    const to = allowMove ? resolveDrop(from, target, board.radius) : from;
     const moved = !hexEquals(from, to);
     // Dropped over its own tile: straight down. Anywhere illegal: tossed back home in a hop.
     const overHome = hovered !== null && hexEquals(hovered, from);

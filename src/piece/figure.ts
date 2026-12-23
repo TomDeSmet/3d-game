@@ -57,6 +57,8 @@ export interface Figure {
   drop(at: THREE.Vector3, arc?: boolean): void;
   /** Forces (true) or forbids (false) the belly flop on the next landing; null = decided by how hard he was moved. */
   forceFaceplant: boolean | null;
+  /** How deep (metres) the figure is sunk into the snow while on the ground. */
+  sink: number;
   /** Advances the animation; dt in seconds. */
   update(dt: number): void;
   dispose(): void;
@@ -666,6 +668,7 @@ export function createFigure(o: FigureOptions = {}): Figure {
         object.position.copy(rest);
         object.quaternion.setFromAxisAngle(UP, yaw);
     }
+    if (mode !== 'carried' && mode !== 'falling') object.position.y -= figure.sink;
   }
 
   /** Keeps the lantern hanging straight down whatever the arm does. */
@@ -679,6 +682,7 @@ export function createFigure(o: FigureOptions = {}): Figure {
   const figure: Figure = {
     object,
     forceFaceplant: null,
+    sink: 0,
     get tile() {
       return tile;
     },
@@ -687,6 +691,7 @@ export function createFigure(o: FigureOptions = {}): Figure {
     },
     placeOn(h, at) {
       tile = h;
+      figure.sink = 0;
       rest.copy(at);
       yaw = yawTarget = 0;
       goIdle(false);
