@@ -8,6 +8,7 @@ import { createBear } from './bear';
 import { createBlizzard } from './blizzard';
 import { createCandyPot } from './candyPot';
 import { createConfetti } from './confetti';
+import { answerPoints } from '../score/score';
 import { makePath, makeStep, type Step } from './quiz';
 
 /**
@@ -44,6 +45,8 @@ export interface QuizGameOptions {
   puffs: SnowPuffs;
   bubble: SpeechBubble;
   random?: () => number;
+  /** A hunt was finished with `score` points, in `seconds` total (blizzard restarts included), on a path of `steps` answers. */
+  onFinish?: (score: number, seconds: number, steps: number) => void;
 }
 
 export interface QuizGame {
@@ -57,6 +60,8 @@ export interface QuizGame {
   /** The figure's feet touched the snow. */
   landed(): void;
   update(dt: number): void;
+  /** While paused (e.g. the name prompt is open) the figure can't be moved and the clock stands still. */
+  paused: boolean;
   /** For debugging and tests: the hidden path. */
   readonly path: readonly Hex[];
   readonly step: Step | null;
@@ -90,7 +95,11 @@ export function createQuizGame(o: QuizGameOptions): QuizGame {
     hearts.append(el);
     return el;
   });
+  const scoreEl = document.createElement('span');
+  scoreEl.className = 'quiz-score';
+  hearts.append(scoreEl);
   document.body.append(hearts);
+  let shownScore = -1;
   let lives = LIVES;
   const blizzard = createBlizzard(document.body, random);
 
@@ -104,6 +113,12 @@ export function createQuizGame(o: QuizGameOptions): QuizGame {
   let index = 0;
   let step: Step | null = null;
   let phase: Phase = { kind: 'asking' };
+  /** Seconds spent on the current hunt; keeps running through a blizzard restart. */
+  let clock = 0;
+  let paused = false;
+  /** Points earned on the current path, and seconds spent on the current question. */
+  let earned = 0;
+  let questionClock = 0;
 
   function showLabels(): void {
     labels.replaceChildren();
@@ -127,6 +142,7 @@ export function createQuizGame(o: QuizGameOptions): QuizGame {
 
   function ask(): void {
     step = makeStep(path, index, board!.radius, random);
+    questionClock = 0;
     phase = { kind: 'asking' };
     showLabels();
   }
@@ -149,11 +165,19 @@ export function createQuizGame(o: QuizGameOptions): QuizGame {
     get step() {
       return step;
     },
+    get paused() {
+      return paused;
+    },
+    set paused(v) {
+      paused = v;
+    },
     start(b) {
       board = b;
       const start = startTile(b.radius);
       path = makePath(start, b.radius, random);
       index = 0;
+      clock = 0;
+      earned = 0;
       lives = LIVES;
       showLives();
       figure.placeOn(start, b.cellCentre(start));
@@ -166,16 +190,17 @@ export function createQuizGame(o: QuizGameOptions): QuizGame {
       ask();
     },
     targets() {
-      return phase.kind === 'asking' && step ? [...step.options.values()].map((x) => x.tile) : [];
+      return !paused && phase.kind === 'asking' && step ? [...step.options.values()].map((x) => x.tile) : [];
     },
     canGrab() {
-      return phase.kind === 'asking';
+      return !paused && phase.kind === 'asking';
     },
     moved(from, to) {
       if (phase.kind !== 'asking') return;
       hideLabels();
       if (hexEquals(to, path[index + 1])) {
         phase = { kind: 'right' };
+        earned += answerPoints(path.length - 1, questionClock);
       } else {
         figure.forceFaceplant = false; // he lands on his feet, then the trouble starts
         phase = { kind: 'wrong', back: from };
@@ -195,6 +220,7 @@ export function createQuizGame(o: QuizGameOptions): QuizGame {
           for (let i = 0; i < 3; i++) setTimeout(() => confetti.burst(above(here, FIGURE_HEIGHT * (1.4 + i * 0.4)), 140, 1.3), i * 450);
           step = null;
           phase = { kind: 'won', t: 0 };
+          o.onFinish?.(Math.round(earned), clock, path.length - 1);
         } else {
           bubble.say(pick(RIGHT_CHEERS), 1.1);
           ask();
@@ -225,6 +251,15 @@ export function createQuizGame(o: QuizGameOptions): QuizGame {
       pot.update(dt);
       bear.update(dt);
       blizzard.update(dt);
+      if (!paused && phase.kind !== 'won') {
+        clock += dt;
+        questionClock += dt;
+      }
+      const live = Math.round(earned);
+      if (live !== shownScore) {
+        shownScore = live;
+        scoreEl.textContent = String(live);
+      }
       if (phase.kind === 'sinking') {
         phase.t += dt;
         const k = Math.min(1, phase.t / 0.4);
@@ -247,7 +282,9 @@ export function createQuizGame(o: QuizGameOptions): QuizGame {
           blizzard.start(
             () => {
               if (board !== b) return; // board rebuilt meanwhile; that already restarted the hunt
+              const spent = clock;
               this.start(b);
+              clock = spent; // the time lost before the blizzard still counts
               hideLabels();
               phase = { kind: 'blizzard' };
             },

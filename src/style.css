@@ -33,12 +33,6 @@ body {
   backdrop-filter: blur(6px);
 }
 
-.hud select {
-  font-size: 15px;
-  padding: 4px 8px;
-  border-radius: 6px;
-}
-
 .hud button {
   font-size: 16px;
   line-height: 1;
@@ -238,4 +232,128 @@ body::before {
   display: none;
   pointer-events: none;
   z-index: 8;
+}
+
+/* Scoreboard panel, top right. */
+.scoreboard {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 7;
+  width: min(320px, calc(100vw - 24px));
+  padding: 12px 16px 14px;
+  border-radius: 12px;
+  background: rgba(20, 16, 12, 0.82);
+  backdrop-filter: blur(6px);
+  color: #f1e6d6;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+
+.scoreboard h2 {
+  margin: 0 0 8px;
+  font: 800 20px/1.2 'Comic Sans MS', 'Chalkboard SE', 'Marker Felt', system-ui, sans-serif;
+  color: #ffd23f;
+}
+
+.scoreboard ol {
+  margin: 0;
+  padding-left: 1.6em;
+}
+
+.scoreboard li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 10px;
+  padding: 3px 4px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.scoreboard .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scoreboard .time {
+  font-size: 12px;
+  opacity: 0.6;
+  align-self: center;
+}
+
+.scoreboard .score {
+  font-weight: 700;
+}
+
+.scoreboard .mine {
+  background: rgba(255, 210, 63, 0.22);
+  color: #ffe9a8;
+}
+
+.scoreboard p {
+  margin: 8px 0 0;
+  padding: 3px 4px;
+  border-radius: 6px;
+}
+
+.scoreboard-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+/* Name prompt shown after loading. */
+.name-prompt {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: rgba(10, 6, 3, 0.55);
+}
+
+.name-prompt form {
+  display: grid;
+  gap: 12px;
+  padding: 22px 26px;
+  border: 3px solid #2a1a10;
+  border-radius: 18px;
+  background: #fffaf0;
+  color: #2a1a10;
+  box-shadow: 4px 5px 0 rgba(20, 10, 4, 0.4);
+  font: 700 20px/1.2 'Comic Sans MS', 'Chalkboard SE', 'Marker Felt', system-ui, sans-serif;
+}
+
+.name-prompt input {
+  font: inherit;
+  padding: 6px 10px;
+  border: 2px solid #2a1a10;
+  border-radius: 10px;
+}
+
+.name-prompt button {
+  font: inherit;
+  padding: 6px 14px;
+  border: 2px solid #2a1a10;
+  border-radius: 999px;
+  background: #ffd23f;
+  color: #2a1a10;
+  cursor: pointer;
+}
+
+.quiz-score {
+  align-self: center;
+  margin-left: 6px;
+  padding-left: 12px;
+  border-left: 1px solid rgba(241, 230, 214, 0.25);
+  min-width: 3.2em;
+  text-align: right;
+  color: #ffd23f;
+  font: 800 20px/1 'Comic Sans MS', 'Chalkboard SE', 'Marker Felt', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
 }

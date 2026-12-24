@@ -6,12 +6,13 @@ import { createFigure, FIGURE_HEIGHT, type FigureEvent } from './piece/figure';
 import { createSnowPuffs } from './piece/snowPuff';
 import { createDragController } from './input/drag';
 import { Tweens } from './anim/tween';
-import { bindSizeSelect, type BoardRadius } from './ui/sizeSelect';
 import { createHand } from './hand/hand';
 import { GRUMBLES, SWEARS, createSpeechBubble } from './ui/speechBubble';
 import { createVoice } from './audio/voice';
 import { createPreloader } from './ui/preloader';
 import { createQuizGame } from './quiz/game';
+import { addScore, allScores, type ScoreEntry } from './score/store';
+import { askName, createScoreboard } from './ui/scoreboard';
 
 // Preloader: file downloads fill the bar to 80%, shader compilation to 95%,
 // the first rendered frame completes it.
@@ -24,8 +25,10 @@ const assetsLoaded = new Promise<void>((resolve) => {
 });
 
 const canvas = document.querySelector<HTMLCanvasElement>('#scene')!;
-const sizeSelect = document.querySelector<HTMLSelectElement>('#board-size')!;
 const soundToggle = document.querySelector<HTMLButtonElement>('#sound')!;
+const scoresButton = document.querySelector<HTMLButtonElement>('#scores')!;
+const scoreboard = createScoreboard();
+let playerName = '';
 
 const stage = createStage(canvas);
 const tweens = new Tweens();
@@ -65,7 +68,22 @@ function onFigureEvent(e: FigureEvent): void {
 
 const figure = createFigure({ onEvent: onFigureEvent });
 stage.scene.add(figure.object);
-const quiz = createQuizGame({ scene: stage.scene, camera: stage.camera, canvas, figure, puffs, bubble });
+const quiz = createQuizGame({ scene: stage.scene, camera: stage.camera, canvas, figure, puffs, bubble, onFinish: saveScore });
+quiz.paused = true; // until the player has told us their name
+
+async function saveScore(score: number, seconds: number, steps: number): Promise<void> {
+  const entry: ScoreEntry = { name: playerName, score, seconds, steps, date: Date.now() };
+  try {
+    await addScore(entry);
+    const list = await allScores();
+    scoreboard.show(list, list.find((e) => e.date === entry.date && e.name === entry.name));
+  } catch (err) {
+    console.warn('Could not save score', err);
+    scoreboard.show([entry], entry);
+  }
+}
+
+scoresButton.addEventListener('click', () => scoreboard.toggle(() => allScores().catch(() => [])));
 
 let board: Board | undefined;
 
@@ -90,7 +108,7 @@ soundToggle.addEventListener('click', () => {
   soundToggle.setAttribute('aria-pressed', String(!voice.muted));
 });
 
-function buildBoard(radius: BoardRadius): void {
+function buildBoard(radius: number): void {
   drag.cancel();
   bubble.hide();
   board?.dispose();
@@ -102,7 +120,7 @@ function buildBoard(radius: BoardRadius): void {
   stage.environment.aimLamp(board.plinth.woodRadius);
 }
 
-bindSizeSelect(sizeSelect, buildBoard);
+buildBoard(3);
 
 async function preload(): Promise<void> {
   await assetsLoaded;
@@ -111,6 +129,13 @@ async function preload(): Promise<void> {
   preloader.setProgress(0.95);
   stage.render();
   await preloader.finish();
+  // Suggest the most recent player's name.
+  const last = await allScores()
+    .then((list) => list.reduce<ScoreEntry | undefined>((a, b) => (!a || b.date > a.date ? b : a), undefined)?.name ?? '')
+    .catch(() => '');
+  playerName = await askName(last);
+  quiz.start(board!); // fresh clock from the moment they start playing
+  quiz.paused = false;
 }
 void preload();
 
